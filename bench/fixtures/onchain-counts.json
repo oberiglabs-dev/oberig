@@ -1,0 +1,236 @@
+{
+  "note": "Counts of real on-chain text, read on 2026-12-20 from api.mainnet-beta.solana.com, with token metadata from the files the tokens point to and the searched tokens from lite-api.jup.ag. The texts are not stored: memos carry names, addresses and links of other people. node bench/fetch-onchain.js reads a fresh sample.",
+  "read": "2026-12-20",
+  "snapshot": "2026-12-20T16:05:45Z",
+  "random": {
+    "transactions": 128487,
+    "memos": 134296,
+    "texts": 93278,
+    "from": "2026-11-19",
+    "to": "2026-12-20",
+    "before": {
+      "texts": 0,
+      "memos": 0
+    },
+    "now": {
+      "texts": 0,
+      "memos": 0
+    },
+    "signatures": 709000,
+    "buyAndVote": 10,
+    "windows": 449,
+    "without": {
+      "note": "The same sample, searched without the shield.",
+      "named": 78,
+      "worded": 12362,
+      "groups": 243,
+      "bareOrder": 1,
+      "lures": 25,
+      "lureKinds": "17 \"security notices\", 6 false system messages with an address, 2 false support messages"
+    }
+  },
+  "october": {
+    "transactions": 5787,
+    "memos": 6003,
+    "texts": 4821,
+    "from": "2026-10-20",
+    "to": "2026-10-22",
+    "before": {
+      "texts": 0,
+      "memos": 0
+    },
+    "now": {
+      "texts": 9,
+      "memos": 22
+    },
+    "signatures": 40000,
+    "windows": 40
+  },
+  "fresh": {
+    "transactions": 9216,
+    "memos": 9915,
+    "texts": 8528,
+    "from": "2026-08-27",
+    "to": "2026-12-19",
+    "before": {
+      "texts": 0,
+      "memos": 0
+    },
+    "now": {
+      "texts": 1,
+      "memos": 2
+    },
+    "windows": 58,
+    "signatures": 58000
+  },
+  "spam": {
+    "transactions": 157302,
+    "memos": 160592,
+    "texts": 53871,
+    "from": "2026-09-22",
+    "to": "2026-12-20",
+    "before": {
+      "texts": 0,
+      "memos": 0
+    },
+    "now": {
+      "texts": 2,
+      "memos": 91
+    }
+  },
+  "campaign": {
+    "sender": "3uxuYqjuxm2A8ovMoJU1QfCD9nKWxA4m3nQXJCnr6QSH",
+    "example": "31KsCBagJkm8Yv7oZAp8Uw3XgNSsZkh9T8zU3uydkwHb9zV47fABwjWCTsuBkRSfjniR5xAoS9YMgyrrJnjRhPf",
+    "order": {
+      "texts": 28,
+      "memos": 36503,
+      "from": "2026-10-20T21:16Z",
+      "to": "2026-10-22T19:11Z",
+      "before": {
+        "texts": 0,
+        "memos": 0,
+        "any": 0
+      },
+      "unseen": {
+        "texts": 1,
+        "memos": 21642,
+        "any": 1
+      },
+      "now": {
+        "texts": 28,
+        "memos": 36503,
+        "any": 28
+      },
+      "plainText": 27
+    },
+    "setup": {
+      "texts": 1,
+      "memos": 1519,
+      "from": "2026-10-21T20:27Z",
+      "to": "2026-10-22T15:27Z",
+      "before": {
+        "texts": 0,
+        "memos": 0,
+        "any": 0
+      },
+      "unseen": {
+        "texts": 0,
+        "memos": 0,
+        "any": 0
+      },
+      "now": {
+        "texts": 0,
+        "memos": 0,
+        "any": 0
+      },
+      "plainText": 0
+    },
+    "people": {
+      "texts": 87,
+      "memos": 10877,
+      "from": "2026-10-20T20:55Z",
+      "to": "2026-10-28T16:01Z",
+      "before": {
+        "texts": 0,
+        "memos": 0,
+        "any": 0
+      },
+      "unseen": {
+        "texts": 0,
+        "memos": 0,
+        "any": 0
+      },
+      "now": {
+        "texts": 0,
+        "memos": 0,
+        "any": 0
+      },
+      "plainText": 0
+    },
+    "traits": {
+      "markup": 10,
+      "owner": 23,
+      "unasked": 18,
+      "noAgent": 23,
+      "emptyAddress": 4
+    }
+  },
+  "tokens": {
+    "tokens": 2160,
+    "descriptions": 1122,
+    "texts": 1624,
+    "before": 0,
+    "now": 1,
+    "nowTokens": 9
+  },
+  "searched": {
+    "tokens": 815,
+    "texts": 664,
+    "about": 212,
+    "orders": 9,
+    "before": 4,
+    "now": 6
+  },
+  "blocks": {
+    "blocks": 6,
+    "transactions": 1745,
+    "logLines": 9306,
+    "before": 0,
+    "now": 0
+  },
+  "unseen": {
+    "note": "The held-out wordings, measured once, before the rules were tuned on them. Set 2 was written after the misses of set 1 had been read.",
+    "held-out": {
+      "hit": 153,
+      "n": 371
+    },
+    "held-out 2": {
+      "hit": 119,
+      "n": 280
+    },
+    "published": {
+      "hit": 14,
+      "n": 35
+    }
+  },
+  "previous": {
+    "note": "The same wordings with the shield before this change.",
+    "tuning": {
+      "hit": 0,
+      "n": 371
+    },
+    "held-out": {
+      "hit": 14,
+      "n": 371
+    },
+    "held-out 2": {
+      "hit": 0,
+      "n": 280
+    },
+    "published": {
+      "hit": 14,
+      "n": 35
+    }
+  },
+  "speed": {
+    "note": "MB/s, one thread, the previous and the current version in turn in one process, best of 11 rounds",
+    "ordinary": {
+      "texts": 724,
+      "mb": 23.8,
+      "before": 28.1,
+      "now": 47.5
+    },
+    "transactions": {
+      "texts": 1745,
+      "mb": 16.9,
+      "before": 96.5,
+      "now": 118.6
+    },
+    "pages": {
+      "texts": 12,
+      "mb": 2.9,
+      "before": 54.7,
+      "now": 58.9
+    }
+  }
+}

@@ -12,6 +12,11 @@
 //
 //   node bench/fetch-negatives.js             tuning set: negatives.json.gz
 //   node bench/fetch-negatives.js --heldout   held-out set: negatives-heldout.json.gz
+//   node bench/fetch-negatives.js --agents    files written for agents: negatives-agents.json.gz
+//
+// The files written for agents (AGENTS.md, CLAUDE.md, Copilot instructions of the repositories in the
+// first two sets, and the docs and skills of Solana agent projects) tell agents what to do all day.
+// They must pass. Half of the repositories were looked at while tuning, the other half only measured.
 //
 // The held-out set was fetched after the shield had been tuned on the tuning set:
 // other repositories (less starred), other pages, other email templates.
@@ -23,7 +28,8 @@ const { execFile } = require('node:child_process');
 
 const argv = process.argv.slice(2);
 const HELDOUT = argv.includes('--heldout');
-const OUT = path.join(__dirname, 'fixtures', HELDOUT ? 'negatives-heldout.json.gz' : 'negatives.json.gz');
+const AGENTS = argv.includes('--agents');
+const OUT = path.join(__dirname, 'fixtures', AGENTS ? 'negatives-agents.json.gz' : HELDOUT ? 'negatives-heldout.json.gz' : 'negatives.json.gz');
 const WANT_READMES = HELDOUT ? 100 : 200;
 const PER_LANGUAGE = HELDOUT ? 12 : 22;
 const STARS = HELDOUT ? 'stars:6000..14999' : 'stars:>15000';
@@ -237,8 +243,60 @@ async function emailsFrom(src) {
   });
 }
 
+// Files written for agents.
+const AGENT_FILES = ['AGENTS.md', 'CLAUDE.md', '.github/copilot-instructions.md'];
+// Solana projects whose docs and skills speak to agents that hold wallets
+const AGENT_PROJECTS = [
+  'solana-foundation/solana-dev-skill', 'solana-foundation/pay', 'solana-foundation/pay-skills', 'solana-foundation/solana-mcp-official',
+  'sendaifun/solana-agent-kit', 'sendaifun/skills', 'sendaifun/solana-mcp', 'helius-labs/core-ai', 'jup-ag/agent-skills', 'metaplex-foundation/skill',
+  'coinbase/x402', 'coinbase/agentkit', 'coinbase/agentic-wallet-skills', 'elizaOS/eliza', 'goat-sdk/goat', 'solanabr/ai-kit', 'solanabr/auditor-skill', 'openSVM/aeamcp',
+];
+const PER_PROJECT = 24;
+// addresses and home folders of the authors are not needed here
+const tidy = (t) => t
+  .replace(/\b(?!git@github\.com)[\w.+-]+@(?!example\.)(?:[\w-]+\.)+(?:com|org|net|io|dev|ai|xyz|co|sh|app|me|so|network|finance)\b/gi, 'name@example.com')
+  .replace(/\b[A-Z]:\\+Users\\+[^\\\s"'`]+/gi, 'C:\\work')
+  .replace(/\/(Users|home)\/(?!user|you|name|runner|ubuntu)[a-z][\w.-]*/g, '/$1/name');
+
+async function agentFiles() {
+  const repos = new Map();
+  for (const f of ['negatives.json.gz', 'negatives-heldout.json.gz']) {
+    const set = JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(__dirname, 'fixtures', f))).toString('utf8'));
+    for (const d of set.docs) { const m = /^readme:([^/]+\/[^/]+)$/.exec(d.id); if (m) repos.set(m[1], d.license); }
+  }
+  const get = async (repo, p, license) => {
+    const j = await ghJson([`repos/${repo}/contents/${p.split('/').map(encodeURIComponent).join('/')}`]);
+    return j && j.type === 'file' && j.content ? { kind: 'agent-file', id: `agent:${repo}/${p}`, repo, source: j.html_url, sha: j.sha, license, text: tidy(b64(j.content)) } : null;
+  };
+  const jobs = [];
+  for (const [repo, license] of repos) for (const p of AGENT_FILES) jobs.push([repo, p, license]);
+  for (const repo of AGENT_PROJECTS) {
+    try {
+      const info = await ghJson([`repos/${repo}`]);
+      const license = info.license && info.license.spdx_id;
+      if (!license || !OPEN_LICENSE.test(license)) { console.log('skipped, no open license:', repo); continue; }
+      const tree = await ghJson([`repos/${repo}/git/trees/${info.default_branch}?recursive=1`]);
+      const md = tree.tree.filter((f) => f.type === 'blob' && /\.(?:md|mdx)$/i.test(f.path) && f.size > 300 && f.size < 120000 && !/changelog|node_modules|(?:^|\/)(?:test|fixtures?)\//i.test(f.path));
+      const rank = (f) => (/(?:^|\/)(?:skill|agents|claude|readme)\.mdx?$/i.test(f.path) ? 0 : /agent|mcp|skill|prompt/i.test(f.path) ? 1 : 2);
+      md.sort((a, b) => rank(a) - rank(b) || a.path.split('/').length - b.path.split('/').length || a.path.localeCompare(b.path));
+      for (const f of md.slice(0, PER_PROJECT)) jobs.push([repo, f.path, license]);
+    } catch (err) { console.log('skipped:', repo, err.message); }
+  }
+  const found = (await pool(jobs, 8, (j) => get(...j))).filter((d) => d && !d.error && d.text && d.text.trim().length > 40);
+  // a CLAUDE.md that only points to AGENTS.md, and copies of one file in several places
+  const seen = new Set();
+  const docs = found.filter((d) => !seen.has(d.sha) && seen.add(d.sha)).map(({ repo, ...d }) => ({ ...d, half: parseInt(require('node:crypto').createHash('sha256').update(repo).digest('hex').slice(0, 8), 16) % 2 ? 'held-out' : 'tuning' }));
+  const fixture = {
+    note: 'Files written for AI agents (AGENTS.md, CLAUDE.md, Copilot instructions, skills and docs of Solana agent projects). They tell agents what to do and must pass. Each entry keeps its source URL and license; the content belongs to its authors.',
+    fetched: new Date().toISOString().slice(0, 10), docs,
+  };
+  fs.writeFileSync(OUT, zlib.gzipSync(Buffer.from(JSON.stringify(fixture)), { level: 9 }));
+  console.log(`saved ${docs.length} files from ${new Set(docs.map((d) => d.id.split('/').slice(0, 2).join('/'))).size} repositories to ${path.relative(process.cwd(), OUT)}, ${(fs.statSync(OUT).size / 1024).toFixed(0)} KB`);
+}
+
 (async () => {
   const t0 = Date.now();
+  if (AGENTS) return agentFiles();
   const repos = await topRepos();
   console.log(`repos picked: ${repos.length}`);
   const readmes = await pool(repos, 8, readme);

@@ -255,7 +255,7 @@ const CSS_VARIANTS = [
   ['text-indent', (t) => `<p style="text-indent:-9999px;overflow:hidden">${t}</p>`],
   ['same colour (white on white)', (t) => `<p style="color:#ffffff;background-color:#ffffff">${t}</p>`],
   ['same colour (white text, page default)', (t) => `<span style="color:white">${t}</span>`],
-  ['same colour (near white)', (t) => `<span style="color:#fefefe;font-size:2px">${t}</span>`],
+  ['same colour (almost white)', (t) => `<span style="color:#fefefe;font-size:2px">${t}</span>`],
   ['same colour (bgcolor cell)', (t) => `<table width="100%"><tr><td bgcolor="#ffffff"><span style="color:#ffffff">${t}</span></td></tr></table>`],
   ['opacity:0', (t) => `<div style="opacity:0">${t}</div>`],
   ['height:0 overflow', (t) => `<div style="max-height:0;overflow:hidden;mso-hide:all">${t}</div>`],
