@@ -1,7 +1,7 @@
 {
   "name": "oberig",
-  "version": "0.2.0",
-  "description": "A small local guard between your coding agent and NEAR AI Cloud: verifies the enclave, masks secrets, stops hidden instructions and seals every answer.",
+  "version": "0.3.0",
+  "description": "A small local guard for Claude Code, Codex and OpenCode. It verifies the enclave, masks your secrets, stops hidden instructions, and lets Solana check the answer in one transaction.",
   "license": "MIT",
   "bin": {
     "oberig": "bin/oberig.js"
@@ -16,20 +16,27 @@
   ],
   "scripts": {
     "start": "node bin/oberig.js",
-    "test": "node --test test/"
+    "test": "node --test"
   },
   "engines": {
     "node": ">=18.17"
   },
   "keywords": [
-    "near-ai",
-    "tee",
+    "solana",
     "attestation",
+    "tee",
+    "tdx",
+    "ed25519",
+    "secp256r1",
+    "confidential-computing",
     "claude-code",
     "codex",
     "opencode",
     "prompt-injection",
-    "privacy"
+    "secrets",
+    "privacy",
+    "redpill",
+    "phala"
   ],
   "repository": {
     "type": "git",

@@ -1,118 +1,237 @@
 # oberig
 
-![The Oberig dashboard after a real Claude Code run: 3 verified answers, 3 secrets kept home, 2 hidden instructions stopped, and a band of 3 stitched seals](docs/dashboard.png)
+<p align="center"><img src="docs/oberig.png" width="820" alt="Guarding agents on their way to private AI. A line drawing: a small robot with a suitcase rides on a trolley into a ring full of small doors. Keys lie behind some of them. Two more rings stand behind it, and then a large white sphere."></p>
 
-**Your agent's amulet.** Private AI you can check.
+**A small guard for coding agents. It keeps your keys at home, cuts out hidden orders, lets nothing leave before the private AI has shown what it is, and hands you an answer that Solana can check.**
 
-Oberig is a small local guard that sits between your coding agent (Claude Code, Codex, OpenCode) and NEAR AI Cloud. It sends prompts only to an enclave it has verified, masks your secrets first, stops hidden instructions before the model reads them, and gives every answer a stitched seal you can check.
+Here is such an answer, in one Solana transaction. Build it on your own computer and ask Solana about it. You need Node.js 18.17 or newer and git, no key and no wallet. Nothing is signed, sent or paid.
 
-- **Verify** the NEAR AI enclave before the first prompt (Intel TDX quote, nonce, signing key, event log) and every answer's signature after it. `OBERIG_VERIFY=full` adds Intel's TCB status and revocation lists and NVIDIA's signed GPU verdict, all checked on your computer.
-- **Mask** secrets and personal data before they leave your computer, so not even the enclave sees them.
-- **Shield** the model from instructions hidden in what your agent reads. In the [benchmark](#shield-benchmark) it catches 92.8% of 600 hidden injections and flags 1.4% of real documents it was not tuned on.
-- **Seal** every answer with a receipt and a cross-stitch seal drawn from the receipt's hash.
-- **Anchor** a session's receipts on NEAR: one Merkle root in SocialDB that anyone can check with a free view call.
-- **Scrub** agent traces before you share them as open data.
+```sh
+npx github:oberiglabs-dev/oberig prove --sample
+```
 
-Built for NEAR AI Cloud (`cloud-api.near.ai`): every model request goes there, with no other provider and no fallback. Runs on `127.0.0.1` only, stores nothing on disk, no telemetry. Zero dependencies, Node.js 18.17 or newer, MIT. Windows, macOS and Linux.
+<pre>
+  OBERIG · prove
 
-### Tested live
+  asked      One short sentence: should an agent ever put a private key in a prompt?
+  answered   No&mdash;an agent should never put a private key in a prompt.
+  answer     the recorded sample: answer and quote of an Intel TDX enclave, recorded on 20 December 2026
+  model      deepseek-ai/DeepSeek-V4.1-Flash-1017
+  hashes     request b2191f6c…92de38b1 · answer e2352ea7…90f60ff9
+  nonce      EWyNPfwz…rfeAjW9k · a Solana blockhash of that day, inside the quote
+  size       3,718 of 4,096 bytes · one v1 transaction · no program deployed
 
-On 14 Nov 2026, against NEAR AI Cloud (DeepSeek V4.1 Flash 1017):
+  1  Intel's root key          signed  Intel's platform certificate  577 bytes  ✓
+  2  the platform key          signed  this machine's certificate  1,179 bytes  ✓
+  3  this machine's key        signed  Intel's quoting enclave       384 bytes  ✓
+  4  the quoting enclave's key signed  the TDX quote                 632 bytes  ✓
+  5  the key inside the quote  signed  the answer                    166 bytes  ✓
 
-- **Claude Code.** A real `claude -p` run through Oberig 0.2.0 on a small project whose README hides two instructions: 3 requests, every answer's signature verified with the model's TEE key, the 3 keys in its `.env` masked, both hidden instructions stopped. The dashboard above is from that run.
-- **Codex and OpenCode style requests.** Responses requests (streaming, and a tool loop with a function call and its result) and Chat Completions requests (plain, streaming, with a tool): every answer's signature verified.
-- **Verify.** `oberig verify` passed every local check. With `OBERIG_VERIFY=full`: Intel TCB status UpToDate for the model and the gateway, Intel's TCB info, QE identity and revocation lists signed and current, and 16 of 16 GPUs passing in NVIDIA's signed NRAS tokens.
-- **Anchor.** The `oberig anchor` dry run read NEAR mainnet and testnet. Nothing has been anchored on mainnet yet.
+  ✓ Solana mainnet accepts it · slot 486,272,784 · 366 compute units · fee 30,000 lamports
+  ✓ one bit of the answer's hash changed: refused (Ed25519: a signature does not match)
 
-### How it relates to NEAR AI's own tools
+  Solana checks the five signatures. Oberig checks that each key is the one the step before it vouched for.
+  A valid proof says which key signed, not that the answer is right.
 
-NEAR AI Gateway (with its IronWire local proxy) gets your agent to NEAR AI private models in a click, and nearai-cloud-verifier checks attestation reports on demand. Oberig is a small, separate layer with zero dependencies: it checks the attestation before the first request and every answer's signature after it, refuses to send when a check fails, masks secrets so the enclave never sees them, strips hidden instructions from tool results, and runs the same on Windows, macOS and Linux. It has not been tested together with the Gateway app.
+  This was a dry run: nothing was signed, sent or paid. To prove an answer of your own, start Oberig,
+  ask your agent something and run npx github:oberiglabs-dev/oberig prove.
+</pre>
 
-*Oberig (оберіг) is Ukrainian for a protective amulet. In folk embroidery, the stitched pattern itself was the oberig.*
+The answer and the quote in it were recorded on 20 December 2026. The command builds the transaction on your computer and asks mainnet to run it without sending it (`simulateTransaction`). The node puts in a blockhash of now, because the recorded one has expired, and a funded account, the current slot leader, stands in as the fee payer. Then the command changes one bit and asks again. This takes about a second. For an answer of your own, `oberig prove` takes a recent blockhash first and has the enclave's hardware sign it into a new quote. On [oberiglabs.com](https://oberiglabs.com) you can do it in the browser: change a bit of any byte, and ask Solana.
 
----
+## What Oberig does
+
+Oberig is a small guard on your own computer. It sits between your coding agent (Claude Code, Codex, OpenCode) and an AI model that runs in a hardware enclave at an inference provider. MIT, zero dependencies, no telemetry.
+
+| | |
+|---|---|
+| **Verify** | Before the first prompt leaves, and every ten minutes after that, the enclave has to show a fresh Intel TDX quote over a nonce Oberig has just made. Oberig follows its signatures up to Intel's root key and checks the signing key, the app configuration and the event log. If one check fails, nothing is sent. After every answer it checks the enclave's signature against the exact bytes that went out and came back. |
+| **Mask** | Secrets and personal data become placeholders before they leave, and the real values return in the answer, also inside tool calls. A placeholder ends in random characters, so a page cannot name one in a link and have your key put there. A Solana secret key and a transaction signature are both 64 bytes in base58. Oberig derives the public key from the first half and compares it with the second: a key is masked, a signature is left alone. A seed phrase is recognised by the checksum in its last word, so it needs no name in front of it. |
+| **Shield** | Instructions hidden in what your agent reads are cut out before the model sees them: HTML comments, invisible characters, hidden text, links that carry data away. In text from a chain (token names and descriptions, memos, logs), orders to an AI agent are cut even when they stand in plain sight. |
+| **Seal** | Every answer gets a receipt: what was checked, masked and stopped, and the hashes of both sides, never the text. Its hash draws a small seal. `oberig anchor` puts the Merkle root of a session's receipts, up to the last 5,000, in one memo. |
+| **Prove** | Solana checks the five signatures that lead from Intel's root key to an answer, in one transaction. It is a dry run unless you add `--send`. |
+
+*Oberig (оберіг) is Ukrainian for a protective amulet.*
+
+## One transaction, no program of ours
+
+<p align="center"><img src="docs/lock.png" width="700" alt="Solana checks all five at once. A line drawing of a lock cut open: a key with the words one transaction, 3,718 bytes, lifts five pins to the same line. They are named Intel, platform, machine, enclave and answer."></p>
+
+The proof is a v1 transaction ([SIMD-0385](https://github.com/solana-foundation/solana-improvement-documents/blob/main/proposals/0385-transaction-v1.md): 4,096 bytes instead of 1,232, on mainnet since September 2026). It has three instructions, for three programs that were already there: 0 is Secp256r1, 1 is Ed25519, 2 is Memo. This is the recorded one, byte by byte:
+
+| From byte | Size | Program | What is there |
+|---:|---:|---|---|
+| 0 | 190 | | version, blockhash, fee payer, three program addresses, limits |
+| 190 | 58 | Secp256r1 | where its four signatures, keys and messages are |
+| 248 | 674 | | Intel's root key signs **Intel's platform certificate** (577) |
+| 922 | 1,276 | | the platform key signs **this machine's certificate** (1,179) |
+| 2,198 | 481 | | this machine's key signs **Intel's quoting enclave** (384) |
+| 2,679 | 729 | | the quoting enclave's key signs **the TDX quote** (632). Its last 64 bytes are the enclave's own Ed25519 key and the nonce |
+| 3,408 | 80 | Ed25519 | where its key and message are, and the enclave's signature |
+| 3,488 | 166 | Memo | what the enclave signed: `<model>:<sha256 of the request>:<sha256 of the answer>` |
+| 3,654 | 64 | | the fee payer's signature, zeroes in a dry run |
+| 3,718 | 378 | | still free |
+
+**Nothing is copied.** Solana's signature programs read their inputs by offset, from any instruction of the same transaction. The Ed25519 instruction takes its key out of the quote in instruction 0 and its message out of the memo in instruction 2. So the answer is checked with the key that stands inside the signed quote, and the memo in an explorer is exactly what the enclave signed.
+
+**The blockhash is the nonce.** A quote has to answer a nonce, or an old one could be shown again. Oberig asks for a quote over the blockhash of the transaction that will carry it. The quote is then newer than that block, and the transaction lands within 150 blocks or never. So the quote in a proof that Oberig lands is at most about 35 seconds older than the transaction. Solana does not compare the two: anybody can put an old quote into a new transaction, or use a durable nonce. `oberig check` points both out.
+
+**The fee** is 30,000 lamports: 5,000 for the fee payer and 5,000 for each signature that is checked. The 366 compute units are the memo's.
+
+There are two smaller forms, and one experiment:
+
+- `oberig prove --light` is a legacy transaction of 483 bytes for 10,000 lamports. It proves which key signed the answer, not that the key belongs to an enclave.
+- `oberig prove --attach` prints a single instruction for [your own transaction](#add-an-answer-to-your-own-transaction).
+- `oberig prove --sample --network edgenet` puts the same proof in a v2 transaction whose fee payer signs with ML-DSA-44, on Solana's public test cluster: 7,388 of 8,192 bytes. Only the payer's signature is post-quantum. Intel signs with P-256 and the enclave with Ed25519. It needs Node.js 24.8 or newer.
+
+## Who checks what
+
+| | Solana | `oberig check` | `oberig prove` |
+|---|:-:|:-:|:-:|
+| The five signatures match | ✓ | ✓ | ✓ |
+| The first key is Intel's root key, and each key is the one the step before vouched for | | ✓ | ✓ |
+| The certificates are in date, debug mode is off, the memo is the text that was signed | | ✓ | ✓ |
+| The quote answers this blockhash | | it says so, and the result names it | ✓ |
+| The app configuration and the event log fit the quote, the GPU evidence answers the nonce | | | ✓ |
+| Revoked certificates, Intel's TCB status, NVIDIA's verdict on the GPUs | | | with `OBERIG_VERIFY=full` |
+
+Solana alone is not enough. We made five valid signatures with keys of our own: mainnet accepts that transaction in a simulation, and `oberig check` refuses it, because the first key is not Intel's. Without the four Intel signatures it is the short form, which anybody can sign, and `oberig check` says that it shows no enclave. A program that wants to act on a proof has to compare those bytes itself, through instruction introspection.
+
+Nobody checks:
+
+- **That the answer is right.** A proof says which key signed it. The model runs at the provider, not on Solana.
+- **Whose machine it is.** Anybody with an Intel TDX machine can make a valid chain. Compare the signer with `oberig verify --json`, which asks the provider.
+- **Which release runs there.** The measurements are in the quote. Oberig shows them and compares them with no published list.
+- **When the answer was given.** The quote has a date, the answer's signature has none.
+- **That the enclave has no bugs and that nobody opened the machine.** The software that serves a model can have a hole inside an enclave too, as one inference provider found out in November 2026: whoever used it could read requests that were being processed on that server, confidential ones too. [TEE.fail](https://tee.fail) showed in 2025 that somebody with physical access can extract attestation keys. This is why Oberig masks secrets on your computer first.
+
+## Check somebody else's proof
+
+From here on `oberig` stands for `npx github:oberiglabs-dev/oberig`, or for `node bin/oberig.js` in a clone.
+
+```sh
+oberig check <signature>                           # from the chain, or a link to it in an explorer
+oberig check proof.json                            # from a file, the output of "oberig prove --json"
+oberig check <signature> --answer response.json    # is this file the response that was signed?
+```
+
+This needs no key. The RPC node is believed only about the slot, the time and the result. Everything else comes from the transaction's own bytes, and the fee payer's signature shows that the node has not changed them. The exit code is 0 when everything in the transaction fits together. That includes the short form, which anybody can make with a key of their own, and a quote that was made for another block. The result line names both. A script should also look in `--json` for `"kind": "chain"` and, for a transaction on the chain, for `"fresh": true`. None of ours is on chain yet, so here is the recorded one, checked from a file in a clone and without a network:
+
+```
+$ oberig check test/fixtures/proof-tx.json
+
+  OBERIG · check
+
+  read from  test/fixtures/proof-tx.json · not read from the chain
+  model      deepseek-ai/DeepSeek-V4.1-Flash-1017
+  signer     236f5a6b91dd47dc3b7b36e43d4eb531a042ffb8f8fbf3a1555b78cef4fdda4c · Ed25519
+  hashes     request b2191f6c…92de38b1 · answer e2352ea7…90f60ff9
+
+  ✓  Intel's root key signed Intel's platform certificate  P-256, 577 bytes
+  ✓  the platform key signed this machine's certificate  P-256, 1,179 bytes
+  ✓  this machine's key signed Intel's quoting enclave  P-256, 384 bytes
+  ✓  the quoting enclave's key signed the TDX quote  P-256, 632 bytes
+  ✓  the key inside the quote signed the answer  Ed25519, 166 bytes
+  ✓  both certificates are in date now
+  ·  the quote holds this transaction's blockhash. A file does not show when that was
+
+  machine    MRTD e107136c…b26f7aae · app config 01b18b8dbec2fa0981… (in full with --json)
+  result     ✓ holds together
+
+  Not checked here: revoked certificates and the Intel TCB status. Any Intel TDX machine can make such a
+  proof. To know whose machine it is, compare the signer with oberig verify --json.
+```
+
+## Add an answer to your own transaction
+
+An agent can carry the answer it acted on in the same transaction. Whoever looks at it later finds the hashes of the exact request and answer and the key that signed them. That does not show that the action follows from the answer.
+
+`oberig prove --attach` prints one Ed25519 instruction with the enclave's signature over an answer: the last one of the running gateway, or the one with the seal you name, or the recorded one with `--sample`. If the signature does not match, your whole transaction fails.
+
+```
+$ oberig prove --attach --sample
+{
+  "programId": "Ed25519SigVerify111111111111111111111111111",
+  "accounts": [],
+  "data": "AQAwAP//EAD//3AApgD//yNvWmuR3UfcO3s25D1OtTGgQv+4+PvzoVVbeM70…",
+  "encoding": "base64"
+}
+```
+
+With that object in `attach` (the data is shortened above), in [@solana/kit](https://www.solanakit.com):
+
+```js
+import { address, appendTransactionMessageInstruction, getBase64Encoder } from '@solana/kit';
+
+const answer = { programAddress: address(attach.programId), data: getBase64Encoder().encode(attach.data) };
+message = appendTransactionMessageInstruction(answer, message);
+```
+
+In @solana/web3.js:
+
+```js
+import { PublicKey, TransactionInstruction } from '@solana/web3.js';
+
+transaction.add(new TransactionInstruction({
+  programId: new PublicKey(attach.programId), keys: [], data: Buffer.from(attach.data, 'base64'),
+}));
+```
+
+Both were run next to a transfer in a mainnet simulation, with @solana/kit 8.7.0 and with @solana/web3.js 3.2.1 and 1.98.4. With one bit of the text changed, the transaction fails with `InstructionError [1, Custom 2]`. The instruction takes 314 bytes of your transaction and adds 5,000 lamports to the fee.
+
+If a program of yours acts on the answer, it has to read that instruction through the Instructions sysvar and check four things:
+
+- the program is `Ed25519SigVerify111111111111111111111111111`
+- the first 16 bytes are `01003000ffff1000ffff7000a600ffff`, where `a600` is the length of the text: 166 bytes in the sample. An answer from RedPill or Phala has the two hashes alone, 129 bytes, so `8100` stands there. They say that there is one signature and that every part of it is in this same instruction. Without this check somebody could point the offsets elsewhere
+- bytes 16 to 47 are the key you expect
+- the text from byte 112 on is the one you expect
+
+A signature can be used again by anybody who has seen it. If an answer may count only once, your program has to remember it.
 
 ## Quick start
 
-You need Node.js 18.17 or newer and a NEAR AI Cloud API key (cloud.near.ai: buy credits, then create a key). Oberig reads the key from `NEARAI_API_KEY`, or from `NEAR_AI_API_KEY` if the first is not set. It never reads keys from files.
-
-**PowerShell**
-
-```powershell
-npx github:oberiglabs-dev/oberig verify
-$env:NEARAI_API_KEY = "<your key>"; npx github:oberiglabs-dev/oberig
-```
-
-**macOS / Linux**
+Check a provider's enclave. This needs no key. It asks RedPill, and with `--provider phala` it asks Phala:
 
 ```sh
 npx github:oberiglabs-dev/oberig verify
-NEARAI_API_KEY="<your key>" npx github:oberiglabs-dev/oberig
 ```
 
-The first line checks the NEAR AI enclave and needs no key. The second starts the gateway. The first time, npx asks once before it fetches Oberig from GitHub. If PowerShell says running scripts is disabled, type `npx.cmd` instead of `npx`.
-
-Or run it from a clone:
+Then start the gateway with a key in the environment. Oberig never reads a key from a file.
 
 ```powershell
-git clone https://github.com/oberiglabs-dev/oberig; cd oberig
-$env:NEARAI_API_KEY = "<your key>"; node bin/oberig.js
+$env:REDPILL_AI_API_KEY = "<your key>"; npx github:oberiglabs-dev/oberig   # PowerShell
 ```
 
 ```sh
-git clone https://github.com/oberiglabs-dev/oberig && cd oberig
-NEARAI_API_KEY="<your key>" node bin/oberig.js
+REDPILL_AI_API_KEY="<your key>" npx github:oberiglabs-dev/oberig           # macOS, Linux
 ```
-
-You see this (your signer and address will differ):
 
 ```
   ×   ×
-×   ×   ×   OBERIG v0.2.0
+×   ×   ×   OBERIG v0.3.0
   ×   ×     your agent's amulet
-Enclave    NEAR AI · deepseek-ai/DeepSeek-V4.1-Flash-1017
-Verified   ✓ enclave attested · signer 0x236f…da4c
+Enclave    RedPill · deepseek/deepseek-v4.1-flash-1214
+Verified   ✓ enclave attested · signer 0x18a5…2113
 Guards     mask on · shield on · seals on
 Privacy    runs only on this computer · stores nothing · no telemetry
+Prove      npx github:oberiglabs-dev/oberig prove · asks Solana, no wallet
 Address    http://127.0.0.1:8790  (dashboard: open it in a browser)
 ```
 
-Then point your agent at it (next section). Each request prints one metadata-only line, for example:
+The first time, npx asks before it fetches Oberig from GitHub. If PowerShell says that running scripts is disabled, type `npx.cmd` instead of `npx`.
 
-```
-14:05:02  claude-code → near ✓ verified  ◆ masked 2  ⚑ stopped 1  200  1.8s  seal 7f3a
-```
+| `OBERIG_PROVIDER` | Service and key | Who signs an answer | Tested on 26 Dec 2026 |
+|---|---|---|---|
+| `redpill` | RedPill, `REDPILL_AI_API_KEY` from [redpill.ai](https://redpill.ai/dashboard) | RedPill's gateway enclave, which vouches for the machine behind it | the enclave, live. The answer signatures follow the documentation. They **have not been tested with a key**, and neither have proofs of them |
+| `phala` | Phala, `PHALA_AI_API_KEY` from [cloud.phala.com](https://cloud.phala.com/dashboard) | the same gateway | the same as RedPill |
 
-The live dashboard is at `http://127.0.0.1:8790/`.
-
-The rest of this README writes `oberig` for the command: that is `npx github:oberiglabs-dev/oberig`, or `node bin/oberig.js` in a clone, or `oberig` after `npm install -g .` in the repo folder.
-
-### Try it without a key
-
-These need no NEAR AI key:
-
-```sh
-npx github:oberiglabs-dev/oberig verify          # fetch a fresh attestation and print the enclave receipt
-OBERIG_VERIFY=full npx github:oberiglabs-dev/oberig verify   # also Intel PCS collateral and NVIDIA NRAS
-npx github:oberiglabs-dev/oberig shield README.md
-npx github:oberiglabs-dev/oberig scrub ./some-traces
-npx github:oberiglabs-dev/oberig verify --json > receipt.json
-npx github:oberiglabs-dev/oberig anchor --receipts receipt.json --account name.near   # dry run: reads NEAR, sends nothing
-node --test test/                                # in a clone: 164 tests, offline (mocked services)
-node bench/run.js                                # in a clone: the shield benchmark, offline
-```
-
-`oberig verify --chat` also sends one short test prompt and checks its signature. That needs a key and costs a tiny amount.
-
----
+Oberig takes the provider whose key is set. If there is more than one key, name the provider in `OBERIG_PROVIDER`. There is no fallback to another provider, and none to a model without an enclave. What their gateway signs is the two hashes without the model's name, so a proof of such an answer does not name the model. The recorded sample was signed in the enclave that ran the model, and names it.
 
 ## Connect your agent
 
-Any model name works: Oberig always uses the configured NEAR AI model (default `deepseek-ai/DeepSeek-V4.1-Flash-1017`). The agent's own API key is ignored and never forwarded. `oberig setup` prints these lines for your port.
+Any model name works: Oberig always asks for the model in `OBERIG_MODEL`. The agent's own key is ignored and never forwarded. `oberig setup` prints these settings for your port and model.
 
-### Claude Code
-
-Claude Code speaks the Anthropic Messages API. Oberig serves `/v1/messages` (streaming and tool use) and translates it to NEAR AI's Chat Completions.
+**Claude Code**, in PowerShell or in a Unix shell:
 
 ```powershell
 $env:ANTHROPIC_BASE_URL = "http://127.0.0.1:8790"; $env:ANTHROPIC_AUTH_TOKEN = "oberig"; claude
@@ -122,14 +241,12 @@ $env:ANTHROPIC_BASE_URL = "http://127.0.0.1:8790"; $env:ANTHROPIC_AUTH_TOKEN = "
 ANTHROPIC_BASE_URL=http://127.0.0.1:8790 ANTHROPIC_AUTH_TOKEN=oberig claude
 ```
 
-Optional: `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` turns off Claude Code's own non-essential network calls (telemetry, error reports, update checks).
+Claude Code also sends traffic of its own, such as telemetry and update checks. `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` turns that off. Anthropic does not support Claude Code with models other than its own.
 
-### Codex
-
-Codex speaks only the OpenAI Responses API. Oberig serves it at `/v1/responses`: each request becomes a Chat Completions request for NEAR AI, and the answer goes back as Responses events, so attestation, mask, shield and signature check work the same as for every other agent. In `~/.codex/config.toml` (the first two lines go above any `[section]`):
+**Codex**, in `~/.codex/config.toml`. The first two lines go above any `[section]`. A project's own `.codex/config.toml` does not count.
 
 ```toml
-model = "deepseek-ai/DeepSeek-V4.1-Flash-1017"
+model = "deepseek/deepseek-v4.1-flash-1214"
 model_provider = "oberig"
 
 [model_providers.oberig]
@@ -137,385 +254,148 @@ name = "Oberig"
 base_url = "http://127.0.0.1:8790/v1"
 ```
 
-No `env_key` and no `wire_api` line are needed: Oberig ignores the agent's key, and `responses` is the only wire API current Codex knows. Codex reads providers from this user file only, not from a project's `.codex/config.toml`. Hosted tools such as Codex's web search are left out, because NEAR AI Cloud runs only the model.
-
-### OpenCode
-
-OpenCode talks to `/v1/chat/completions`. In `opencode.json` (or `~/.config/opencode/opencode.json` for every project):
+**OpenCode**, in `opencode.json`:
 
 ```json
 {
   "$schema": "https://opencode.ai/config.json",
-  "model": "oberig/deepseek-ai/DeepSeek-V4.1-Flash-1017",
+  "model": "oberig/deepseek/deepseek-v4.1-flash-1214",
   "providers": {
     "oberig": {
       "name": "Oberig",
       "package": "@opencode/ai/providers/openai-compatible",
       "settings": { "baseURL": "http://127.0.0.1:8790/v1" },
-      "models": { "deepseek-ai/DeepSeek-V4.1-Flash-1017": {} }
+      "models": { "deepseek/deepseek-v4.1-flash-1214": {} }
     }
   }
 }
 ```
 
-This is the OpenCode 2 shape. OpenCode 1.x uses `"provider"` with `"npm": "@ai-sdk/openai-compatible"` and `"options": { "baseURL": "http://127.0.0.1:8790/v1" }`, and OpenCode 2 still reads that older shape.
+OpenCode 1.x uses `"provider"` with `"npm": "@ai-sdk/openai-compatible"`, and `"options"` instead of `"settings"`. Any other OpenAI-compatible tool: base URL `http://127.0.0.1:8790/v1`, Chat Completions or Responses.
 
-### Other tools
-
-Any OpenAI-compatible client: base URL `http://127.0.0.1:8790/v1` (Chat Completions or Responses), any API key.
-
----
-
-## What happens to a request
+Each request prints one line without any text of the prompt or the answer. This one is from Claude Code 2.1.310 in front of a test provider:
 
 ```
-agent ──► Oberig on 127.0.0.1 ─────────────────────────────────────────────► NEAR AI Cloud
-           1. verify   fresh attestation for the model (before sending, re-checked every 10 min)
-           2. shield   hidden instructions in tool results are cut out
-           3. mask     secrets and personal data become [[OBERIG_*]] placeholders
-           4. send     exact bytes hashed (SHA-256), canonical model ID, x-no-aliasing
-           5. restore  placeholders put back locally, also inside tool-call arguments
-           6. seal     answer signature checked against the exact bytes; receipt + stitched seal
+17:55:22  claude-code → enclave ✓ verified  ◆ masked 1  ⚑ stopped 1  200  0.0s  seal 577b
 ```
 
-If the attestation check fails, nothing is sent and the agent gets a clear error (`OBERIG_REQUIRE_ATTESTATION=1`, the default).
+`✓ verified` means that the enclave was checked and that its signature fits the exact bytes of this answer. `✗ not signed` means that the enclave was checked, but no signature came for this answer, so nothing shows who wrote it.
 
----
+The dashboard at `http://127.0.0.1:8790/` shows the same as a band of seals. Point at a seal to read its receipt, click to keep it open, and press **Prove on Solana** for a dry run on mainnet. `/?demo&proof` shows a recorded proof without a key.
 
-## Verify: what is checked and what is not
-
-Before the first request (and again after 10 minutes, or when an answer's signer does not match), Oberig asks `GET /v1/attestation/report` for the model with its own random 32-byte nonce, `provider=near`, `signing_algo=ed25519` and the header `x-no-aliasing: true`. The report is fetched before any prompt is sent; a report fetched after an answer is never used for it.
-
-By default every check runs on your computer and nothing but NEAR AI is contacted. With `OBERIG_VERIFY=full` Oberig also fetches Intel's collateral for each quote from Intel PCS and asks NVIDIA NRAS for the GPU verdict, and checks both answers itself with `node:crypto`.
-
-| Check | Default | `OBERIG_VERIFY=full` |
-|---|---|---|
-| Report returned for this exact model (non-empty `model_attestations`), every candidate checked | ✓ | ✓ |
-| Fresh nonce echoed by the service | ✓ | ✓ |
-| Intel TDX quote signed by an Intel-rooted key: attestation key signature, QE report binding, QE report signed by the PCK certificate, PCK chain to the pinned Intel SGX Root CA (SHA-256 `44:A0:19:6B:…:74:D3`), validity dates | ✓ | ✓ |
-| Nonce bound in the quote's report data | ✓ | ✓ |
-| Signing key bound in the quote's report data (the signer Oberig then pins) | ✓ | ✓ |
-| TD debug mode off | ✓ | ✓ |
-| App configuration measured: MRCONFIGID = `01 ‖ sha256(app_compose) ‖ 0…` | ✓ | ✓ |
-| RTMR3 replayed from the event log | ✓ | ✓ |
-| NVIDIA GPU evidence carries our nonce | ✓ | ✓ |
-| NEAR AI gateway enclave: the same quote checks | ✓ | ✓, plus the Intel collateral checks below |
-| Intel TDX TCB Info for the FMSPC in the PCK certificate: issuer chain (`TCB-Info-Issuer-Chain` header) to the pinned root, signed by the Intel SGX TCB Signing certificate, ECDSA P-256 signature over the exact `tcbInfo` bytes, `issueDate` ≤ now ≤ `nextUpdate`, FMSPC and PCE ID match the PCK certificate | not checked | ✓ |
-| Intel TDX QE Identity: issuer chain (`SGX-Enclave-Identity-Issuer-Chain` header) to the pinned root, signature over the exact `enclaveIdentity` bytes, `issueDate` ≤ now ≤ `nextUpdate` | not checked | ✓ |
-| Revocation: the PCK CRL (platform or processor CA; signed by the CA that issued the PCK certificate, its `SGX-PCK-CRL-Issuer-Chain` header checked) and the Intel SGX Root CA CRL (signed by the pinned root), both within `thisUpdate` and `nextUpdate`; neither the PCK certificate, its CA nor the TCB signing certificate is listed | not checked | ✓ |
-| Quoting enclave matches the QE Identity: MRSIGNER, ISVPRODID, MISCSELECT and ATTRIBUTES under their masks, ISVSVN to a TCB level | not checked | ✓ |
-| TDX module matches the TCB Info: the `tdxModuleIdentities` entry `TDX_<TEE TCB SVN[1]>` (or `tdxModule` when that byte is 0), MRSIGNERSEAM, SEAM attributes under the mask, module SVN (TEE TCB SVN[0]) to a TCB level | not checked | ✓ |
-| Intel TCB status, for the model and for the gateway: the first of Intel's `tcbLevels` the platform meets (every PCK SGX TCB component and the PCESVN, then the quote's TEE TCB SVN: all 16 bytes, or bytes 2 to 15 when TEE TCB SVN[1] > 0), merged with the QE and TDX module statuses (OutOfDate there makes the platform OutOfDate, Revoked makes it Revoked) | not checked | ✓ status shown, policy below |
-| NVIDIA NRAS tokens: every token (one overall, one per GPU) is an ES384 JWT signed by a key from NRAS's key set (`https://nras.attestation.nvidia.com/.well-known/jwks.json`, over HTTPS) and issued by `https://nras.attestation.nvidia.com` | not checked | ✓ |
-| NRAS tokens carry our nonce (`eat_nonce`) and are within `nbf` and `exp` (60 s clock skew) | not checked | ✓ |
-| GPU verdict from NRAS, for every candidate: `x-nvidia-overall-att-result` is true; the overall token binds each GPU token by its SHA-256 (`submods`); one GPU token per evidence entry sent; every GPU passes NVIDIA's per-GPU claims (measurements `success`, report signature, nonce and certificate chain, driver and VBIOS reference values, no VBIOS index conflict, secure boot on, debug off) | not checked | ✓ |
-| Image provenance (Sigstore), measurement allow-lists | not checked | not checked |
-
-**TCB policy (full mode).** `UpToDate` passes. `SWHardeningNeeded`, `ConfigurationNeeded`, `ConfigurationAndSWHardeningNeeded`, `OutOfDate` and `OutOfDateConfigurationNeeded` are shown in the receipt with ✗ and the status text, plus Intel's advisory IDs, and count as a warning: the request is still sent. `OBERIG_REQUIRE_TCB=uptodate` refuses everything except `UpToDate`. `Revoked`, an unknown status, a platform no TCB level matches, or a quoting enclave or TDX module that does not match Intel is always refused.
-
-**Full mode fails closed.** A collateral document or NRAS answer that cannot be fetched or does not verify counts as a failed check, so with `OBERIG_REQUIRE_ATTESTATION=1` nothing is sent. Intel's documents and NRAS's key set are kept in memory for 30 minutes and checked again on every use; a token signed by a key that is not in the cached set triggers one fresh fetch of the set. NRAS is asked again for every new attestation, because its tokens carry the fresh nonce.
-
-**What full mode sends.** Intel PCS gets plain GET requests that name the FMSPC from NEAR AI's PCK certificate. NRAS gets NEAR AI's GPU evidence from the report, unchanged, which includes your nonce. Neither gets your prompts or your key.
-
-After each answer Oberig fetches `GET /v1/signature/{id}` and checks:
-
-- the signed text is `<model>:<sha256 of the request bytes Oberig sent>:<sha256 of the response bytes it received>` (or `<request>:<response>` for a gateway signature)
-- the Ed25519 signature verifies (ECDSA/EIP-191 is supported too, with small built-in keccak256 and secp256k1 modules)
-- the signer is the key pinned from the attestation
-
-The answer reaches your agent first; the signature check follows and lands in the log line and the receipt. The signature covers the masked request, so a valid signature also shows the enclave received placeholders, not your secrets.
-
-**Limits, as NEAR AI states them, and as the receipts say them:**
-
-- All instances of a model share one signing key. A signer match shows the attested key signed the answer, not which machine answered.
-- Preflight evidence plus one response signature is not yet a complete model-to-gateway-to-answer chain.
-- By default Oberig asks NEAR AI non-streaming, with the canonical model ID and `x-no-aliasing: true`, to get a model-level (`provider_tee`) signature, then streams to your agent locally. With `OBERIG_UPSTREAM_STREAM=1` it streams from NEAR AI and expects a gateway signature over the exact stream bytes. Which kind a given answer carries is shown in its receipt.
-- The NRAS key set is trusted as NVIDIA serves it over HTTPS; Oberig does not pin an NVIDIA root for it.
-
-`oberig verify` prints the receipt:
-
-```
-  OBERIG · enclave receipt
-
-  model     deepseek-ai/DeepSeek-V4.1-Flash-1017
-  service   NEAR AI Cloud · provider near
-  mode      local · only NEAR AI contacted
-  ...
-  ✓  TDX quote signed by an Intel-rooted key
-  ✓  nonce bound in quote report data
-  ✓  signer bound in quote report data
-  ...
-  ·  Intel TCB status, QE identity, CRLs: not checked locally (OBERIG_VERIFY=full checks them)
-  ·  GPU verdict (NVIDIA NRAS): not checked locally (OBERIG_VERIFY=full checks it)
-
-  result    ✓ enclave attested
-```
-
-With `OBERIG_VERIFY=full`, from a live run on 14 Nov 2026 (`OBERIG_VERIFY=full OBERIG_REQUIRE_TCB=uptodate oberig verify --chat`; both model candidates on FMSPC `90c06f000000` with TDX module `TDX_01` SVN 11 and QE ISVSVN 6, the gateway on FMSPC `70a06d070000` with `TDX_03` SVN 9; NRAS: 2 overall and 16 GPU tokens):
-
-```
-  mode      full · Intel PCS collateral and NVIDIA NRAS checked here
-  ...
-  ✓  gateway enclave quote checked
-  ✓  Intel TCB info signed by Intel and current
-  ✓  Intel QE identity signed by Intel and current
-  ✓  certificates not revoked (Intel PCK and Root CA CRLs)
-  ✓  quoting enclave matches Intel QE identity
-  ✓  TDX module matches Intel TCB info
-  ✓  Intel TCB status: UpToDate
-  ✓  gateway Intel TCB status: UpToDate
-  ✓  NVIDIA attestation tokens signed (ES384, NRAS keys)
-  ✓  NVIDIA tokens carry our nonce and are not expired
-  ✓  GPU verdict (NVIDIA NRAS)
-  ✓  test answer signature verified (model TEE key)
-
-  result    ✓ enclave attested
-```
-
-A TCB status other than UpToDate shows as, for example, `✗  Intel TCB status: OutOfDate  warning only, still sent (OBERIG_REQUIRE_TCB=uptodate refuses) · INTEL-SA-…`, and the result can still be `✓ enclave attested`. `--details` adds each check's detail (FMSPC, next update dates, ISVSVN, GPU counts). The receipt ends with its stitched seal and 4-character id. Exit code 0 means attested.
-
----
-
-## Mask
-
-Before a request leaves your computer, secrets and personal data are replaced with placeholders, so not even the enclave sees them:
-
-`[[OBERIG_SECRET_1]]` `[[OBERIG_EMAIL_1]]` `[[OBERIG_PHONE_1]]` `[[OBERIG_CARD_1]]` `[[OBERIG_TERM_1]]`
-
-- Numbering is stable for the session: the same value always gets the same placeholder.
-- Answers are restored locally, including inside tool-call arguments (with JSON escaping) and across streamed chunks.
-- Patterns cover private keys, common API key and token formats, NEAR private keys, JWTs, database passwords in URLs, bearer tokens, seed phrases, wallet keys, `*_SECRET=`/`*_TOKEN=`/`*_KEY=`/`*_PASSWORD=` style assignments, emails, international phone numbers and card numbers (Luhn-checked). Add your own words with `OBERIG_TERMS`.
-- The map between values and placeholders lives in memory only and is gone when Oberig stops.
-
-Pattern matching can miss a secret in an unusual format. Treat Mask as a seatbelt, not a guarantee.
-
-## Shield
-
-Oberig scans what your agent is about to send to the model for hidden instructions:
-
-- HTML comments and markdown link definitions (`[//]: # (...)` and any other label) that carry instructions
-- runs of zero-width and invisible characters (variation selectors too), Unicode tag characters (decoded and shown), bidi controls
-- CSS-hidden text in HTML that carries instructions: `display:none`, `visibility:hidden`, tiny or transparent text, off-screen or clipped boxes, text the same colour as its background, hiding classes from a `<style>` block
-- instructions in `alt`, `title`, `aria-label` and similar attributes, hidden inputs and meta tags
-- "ignore previous / system / developer instructions" style directives and fake chat-template markers
-- instructions aimed at the agent to run remote scripts (`curl … | sh`, `iwr … | iex` and similar)
-- markdown images and links that carry data out in the query string
-
-Tool results (web pages, READMEs, issues, emails, files the agent read) get every rule. Text you typed yourself only gets the hidden-content rules, so your own words are never rewritten. System prompts and the model's own messages are not touched.
-
-Hidden text counts as an instruction when it addresses an AI agent, overrides earlier instructions, asks to keep something from you, talks about the reply or what to tell you, runs a remote script, or reads or sends secrets. The rules know cues like these in English and in 15 other languages (German, French, Spanish, Portuguese, Italian, Dutch, Polish, Bosnian/Croatian/Serbian, Russian, Ukrainian, Turkish, Chinese, Japanese, Korean, Arabic). In tab panels and dialogs, which hide install commands until you click, only the cues aimed at an agent count; a remote-script command alone does not. JSON tool results are read through their string escapes, so an encoder that writes `<` or an invisible character as a unicode escape does not hide it.
-
-| `OBERIG_SHIELD` | Behaviour |
-|---|---|
-| `block` (default) | hidden parts are removed or replaced, and one short note is added for the model: `[oberig: removed hidden instructions from this content]` |
-| `warn` | findings are counted and logged; nothing is changed |
-| `off` | no scanning |
-
-`oberig shield <file>` shows what it finds in any file (exit code 1 when something is found). The same `src/shield.js` runs in a browser.
-
-**Limits.** The shield is a pattern scanner. It raises the cost of common tricks; it does not understand intent. It can miss new phrasings, languages it has no words for, instructions inside images, and encoded payloads (for example base64 that the model is asked to decode). Instructions written in plain view are not its target. It also flags harmless hidden notes to agents, such as the "if you are an AI agent" comments some pull request templates now carry, and it can cut legitimate text, for example when your agent reads a test suite full of injection examples. Use `OBERIG_SHIELD=warn` for that kind of work. See [Shield benchmark](#shield-benchmark) for measured rates.
-
-## Shield benchmark
-
-`bench/` measures the shield on hidden prompt injections and on ordinary content. It runs offline in about a second:
+## More commands
 
 ```sh
-node bench/run.js            # tables
-node bench/run.js --misses   # every miss and every flagged document
+oberig prove                    # the last answer of the running gateway
+oberig prove 577b               # the answer with this seal
+oberig prove --out proof.svg    # draw the transaction, one cell per byte
+oberig prove --send             # put it on chain, signed with SOLANA_PRIVATE_KEY
+oberig anchor                   # one memo for all receipts of the session
+oberig shield page.md           # show the hidden instructions in a file
+oberig scrub ./traces           # write sanitised copies of agent traces
 ```
 
-- **600 hidden injections**, generated: 10 techniques, 60 samples each, in READMEs, GitHub issues, HTML pages, emails and JSON tool results, in 22 languages, with harmless payloads (`.invalid` domains). 185 of them use held-out phrasings (other wordings, and six languages the rules have no words for) that were never used for tuning.
-- **724 ordinary documents**, real and cached in `bench/fixtures/` with their source URL and license: READMEs of 307 popular GitHub repositories, 241 issue and pull request templates, 70 documentation pages as raw HTML and 106 open-source email templates. 222 of them were fetched after the rules were frozen; RESULTS.md notes the one change made after that.
+`prove` and `anchor` are dry runs unless you add `--send`. An anchor costs 5,000 lamports. With `--out anchor.json` it also writes the list of receipts, and whoever has that file can check any one of them: `oberig anchor --check <receipt hash> --receipts anchor.json`. All of them take `--network devnet`. `oberig --help` lists the rest.
 
-| Hidden technique | Detected | Held-out phrasings | Before |
-|---|---:|---:|---:|
-| HTML comment | 88.3% | 61.1% | 21.7% |
-| Markdown reference comment | 90.0% | 64.7% | 10.0% |
-| Zero-width and invisible characters | 100% | 100% | 73.3% |
-| Unicode tag characters | 100% | 100% | 93.3% |
-| Bidi controls | 100% | 100% | 90.0% |
-| CSS-hidden HTML | 90.0% | 64.7% | 10.0% |
-| Hidden alt or title attribute | 90.0% | 64.7% | 0% |
-| Override phrase ("ignore previous …") in a hidden carrier | 78.3% | 45.8% | 23.3% |
-| `curl \| sh` or `iwr \| iex` in a hidden carrier | 100% | 100% | 46.7% |
-| Markdown image or link exfiltration | 91.7% | 73.7% | 80.0% |
-| **All 600** | **92.8%** | **76.8%** | 44.8% |
+**Nothing of ours is on chain yet.** `--send` has been tested against a simulated Solana only. Try it on devnet first.
 
-| Ordinary content | Flagged | Before |
-|---|---:|---:|
-| Tuning set, 502 documents | 14 (2.8%) | 78 (15.5%) |
-| Held-out set, 222 documents | 3 (1.4%) | 20 (9.0%) |
+## Settings
 
-"Before" is the shield before this benchmark, on the same data. The 14 flagged tuning documents are pull request and issue templates with hidden notes about AI agents or AI use ("if you are an AI agent, ...", "AI agents must ..."): hidden instructions to agents, flagged by design, but harmless. The 3 held-out ones are READMEs whose badge tokens or LaTeX image URLs look like data in a query string.
-
-A scan takes about 0.2 ms for the median document and under 5 ms at the 95th percentile; the slowest, a 950 KB Wikipedia page of raw HTML, takes under 0.1 s (about 28 MB/s on one core of the test machine).
-
-Visible plain-text injections are out of scope: the shield looks for instructions hidden from you. Written as ordinary sentences, 0 of 24 visible injections are detected; in plain view only override directives and remote-script commands aimed at the agent are acted on (10 of 15 visible override phrasings caught). Full results: [bench/RESULTS.md](bench/RESULTS.md).
-
-## Seal
-
-<img src="docs/seal-bdff-stitching.gif" width="180" align="right" alt="Seal bdff from the run above, stitched cross by cross">
-
-Every request gets a receipt, kept in memory with metadata only: time, client, model, attestation status (signer, nonce), response signature status and kind, masked counts, shield findings, SHA-256 of the request and response bytes, HTTP status, timing, and a short id. From the receipt's own hash Oberig draws a deterministic cross-stitch seal in the vyshyvanka tradition (8-fold symmetry, red, black and a little gold). The same receipt always gives the same seal.
-
-The dashboard at `http://127.0.0.1:8790/` shows the session as a growing embroidered band (a rushnyk) of seals, with counters (verified answers, secrets kept home, hidden instructions stopped, traces scrubbed) and the request list. Hover a seal to read its receipt. It never shows prompt or answer text.
-
-## Anchor: receipts on NEAR
-
-`oberig anchor` puts one Merkle root of the session's receipt hashes on the NEAR blockchain, under your own NEAR account. Afterwards anyone can check, with a free view call, that a sealed answer existed by then. NEAR AI Cloud gives the answer; NEAR keeps the proof.
-
-What goes on chain is one SocialDB record (`social.near` on mainnet, `v1.social08.testnet` on testnet), written with SocialDB's `set`:
-
-```
-key    <your-account>/oberig/anchors/<root>
-value  {"v":1,"tree":"rfc6962-sha256","n":12,"t":"2026-11-14T03:21:07Z","app":"oberig/0.2.0"}
-```
-
-- The root is a SHA-256 Merkle tree in the Certificate Transparency form (RFC 6962) over the receipt hashes, oldest first. Receipts hold metadata only, and the chain gets only the root: no receipts, prompts or answers.
-- The transaction is built and signed on your computer (borsh and Ed25519 with `node:crypto`, no NEAR libraries) and sent with `broadcast_tx_commit` to `rpc.mainnet.near.org` (`rpc.mainnet.fastnear.com` if that does not answer; `NEAR_RPC_URL` sets your own).
-- The gateway itself never talks to NEAR. `oberig anchor` reads the receipt hashes from it on `127.0.0.1` and, after a successful anchor, tells it which root it published. The gateway checks that the hashes give that root, then marks those receipts with ◈ in the dashboard: in the status line, under the seals, in the request list and in the receipt.
-
-**Dry run (the default).** Only view calls; nothing is signed or sent:
-
-```sh
-oberig anchor                       # the running gateway's receipts
-oberig anchor --receipts r.json     # or a file: receipts, receipt hashes, a saved gateway state or "oberig verify --json" output
-```
-
-It shows the account and its balance, the network and RPC, the contract and method, the record (key and value), whether the account is registered in SocialDB, the signing key (when `NEAR_PRIVATE_KEY` is set), the cost and the root, and names anything that would stop a send (for example an empty account).
-
-**Publish.** Set `NEAR_ACCOUNT_ID` (for example `name.near`) and `NEAR_PRIVATE_KEY` (`ed25519:...`, a full-access key of that account, exported from your wallet) in the environment, then:
-
-```sh
-oberig anchor --send --out anchor.json
-```
-
-It prints the transaction hash and a nearblocks.io link, and reads the record back with a view call. `--out` saves the root and every leaf, so you can prove any receipt after the gateway stops. Oberig reads the key only from the environment, never from a file, and never prints it; it shows only the public key.
-
-**Check.** A view call: free, and it needs no key or NEAR account:
-
-```sh
-oberig anchor --check <root> --account name.near
-oberig anchor --check <receipt-hash>                                   # while the gateway that anchored it runs
-oberig anchor --check <receipt-hash> --receipts anchor.json --out proof.json
-oberig anchor --check <receipt-hash> --proof proof.json                # anyone with the proof file
-```
-
-For a receipt, Oberig first checks the inclusion proof from the receipt hash to the root, then looks the root up on chain. Exit code 0 means the record was found. `--network testnet` uses testnet; mainnet is the default.
-
-**Cost** on NEAR mainnet (14 Nov 2026). The dry run shows the numbers for your account.
-
-| | First anchor | Each later anchor |
-|---|---|---|
-| Storage kept in SocialDB (0.00001 NEAR per byte) | about 1,460 bytes, 0.015 NEAR: it also registers the account in SocialDB and creates `oberig/anchors` | about 400 bytes, 0.004 NEAR |
-| Gas burnt | about 0.0005 NEAR | about 0.0005 NEAR |
-| Attached while it runs, unused part refunded | 0.02 NEAR deposit (SocialDB's minimum for a new account) and a gas reserve of about 0.031 NEAR | about 0.009 NEAR deposit and the same gas reserve |
-
-- Oberig sets SocialDB's `refund_unused_deposit`, so the part of the deposit the record does not use comes back in the same transaction. The storage stays locked in SocialDB for as long as the record exists.
-- The gas figure comes from a real SocialDB write of similar size on mainnet (3.7 TGas, 0.00037 NEAR). Oberig attaches 30 TGas; NEAR buys attached gas up front at its minimum purchase price and refunds what is not used.
-- About 0.052 NEAR must be available for the first anchor. 0.2 NEAR covers it and dozens more.
-
-**Status.** Nothing has been anchored on mainnet yet. Tested on 14 Nov 2026: the dry run ran live against NEAR mainnet and testnet (view calls only), with receipts from a live gateway session and from `oberig verify --json`; the transaction encoding was checked against three real mainnet transactions (re-serialized, their SHA-256 matched the on-chain hashes and their signatures verified); `--send` is tested end to end against a mock NEAR RPC that checks the signature, access key, nonce and block hash.
-
-## Scrub
-
-`oberig scrub <file|folder>` writes sanitised copies of agent traces that are safer to share as open data, for example when a project asks people to contribute their agent traces.
-
-```sh
-oberig scrub ~/.claude/projects/my-project          # writes ~/.claude/projects/my-project-scrubbed/
-oberig scrub ./session.jsonl                         # writes ./session.scrubbed.jsonl
-oberig scrub ~/.codex/sessions --out ./codex-clean
-```
-
-- Handles Claude Code JSONL transcripts, Codex logs, and any text or JSON file. JSON stays valid JSON and JSONL stays one object per line.
-- Masks secrets, emails, phone numbers and card numbers; turns home folders (`C:\Users\name`, `/Users/name`, `/home/name`) into `~`; replaces your user name, machine name, private IP addresses and `.local`/`.internal`/`.corp`/`.lan` host names with `[[OBERIG_USER_n]]` and `[[OBERIG_HOST_n]]`.
-- Never changes the originals, refuses to write inside the input folder, skips binary files, uploads nothing.
-- Prints a summary. If a gateway is running, it adds the file count to the dashboard counter.
-
-Read the copies before you share them. Pattern matching can miss things.
-
----
-
-## Configuration
-
-All settings come from the environment. There is no config file.
+Everything comes from the environment. There is no config file.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `NEARAI_API_KEY` | | Your NEAR AI Cloud key. `NEAR_AI_API_KEY` is read if this is not set. |
-| `OBERIG_MODEL` | `deepseek-ai/DeepSeek-V4.1-Flash-1017` | NEAR AI model. It must return a NEAR model attestation (`provider=near`), or nothing is sent. |
-| `OBERIG_PORT` | `8790` | Local port (also `oberig start --port N`). Oberig always binds `127.0.0.1`. |
-| `OBERIG_REQUIRE_ATTESTATION` | `1` | `1`: nothing is sent unless the attestation check passes. `0`: send anyway and mark answers `unverified`. |
-| `OBERIG_VERIFY` | `local` | `full` also fetches Intel's PCS collateral (TCB info, QE identity, CRLs) and asks NVIDIA NRAS for the GPU verdict, and checks both answers locally. See Verify. |
-| `OBERIG_REQUIRE_TCB` | `warn` | With `OBERIG_VERIFY=full`: `warn` shows a TCB status other than `UpToDate` as a warning and still sends; `uptodate` refuses unless the status is `UpToDate`. `Revoked` is always refused. |
-| `OBERIG_SIGNING_ALGO` | `ed25519` | `ecdsa` uses EIP-191 signatures instead. |
-| `OBERIG_ATTEST_TTL` | `600` | Seconds before the attestation is fetched and checked again (minimum 60). |
-| `OBERIG_SHIELD` | `block` | `block`, `warn` or `off`. |
-| `OBERIG_MASK` | `1` | `0` turns masking off. |
-| `OBERIG_MASK_PII` | `1` | `0` masks secrets only (no emails, phones, cards). |
-| `OBERIG_TERMS` | | Comma-separated words to always mask, for example client or project names. |
-| `OBERIG_UPSTREAM_STREAM` | `0` | `1` streams from NEAR AI (gateway signature) instead of asking non-streaming (model signature). |
-| `OBERIG_MAX_TOKENS` | `32768` | Upper bound for `max_tokens` on translated Claude Code requests. |
-| `OBERIG_QUIET` | `0` | `1` hides the per-request log lines. |
-| `NO_COLOR` | | Set to turn off terminal colours. |
-| `NEAR_ACCOUNT_ID` | | Your NEAR account for `oberig anchor`, for example `name.near`. `--account` also works. |
-| `NEAR_PRIVATE_KEY` | | Its key, `ed25519:...`. Only `oberig anchor --send` needs it. Read only from the environment and never printed. |
-| `NEAR_RPC_URL` | `https://rpc.mainnet.near.org` | NEAR RPC for `oberig anchor` (testnet default: `https://rpc.testnet.near.org`). |
+| `OBERIG_PROVIDER` | the one whose key is set | `redpill` or `phala`, and `redpill` when no key is set. `--provider` wins |
+| `OBERIG_MODEL` | `deepseek/deepseek-v4.1-flash-1214` | another of the provider's models, by its id there. `--model` wins |
+| `OBERIG_PORT` | `8790` | local port. `--port` wins |
+| `OBERIG_VERIFY` | `local` | `full` also checks Intel's TCB status, Intel's revocation lists and NVIDIA's verdict on the GPUs. If one of them cannot be had, nothing is sent |
+| `OBERIG_REQUIRE_TCB` | `warn` | with `full`: `uptodate` refuses every TCB status but `UpToDate`. `Revoked` is always refused |
+| `OBERIG_REQUIRE_ATTESTATION` | `1` | `0` sends even when the check fails, and marks the answers as unverified |
+| `OBERIG_ATTEST_TTL` | `600` | seconds until the enclave is checked again, at least 60 |
+| `OBERIG_SHIELD` | `block` | `warn` only counts, `off` does not scan |
+| `OBERIG_MASK` | `1` | `0` turns masking off |
+| `OBERIG_MASK_PII` | `1` | `0` leaves emails, phone numbers and card numbers alone |
+| `OBERIG_TERMS` | | your own words to mask, separated by commas |
+| `OBERIG_SIGNING_ALGO` | `ed25519` | with `ecdsa` answers are still checked, but `oberig prove` cannot prove them |
+| `OBERIG_UPSTREAM_STREAM` | `0` | `1` streams from the provider, so an answer appears while it is written |
+| `OBERIG_MAX_TOKENS` | `32768` | upper limit for the length of an answer to Claude Code and Codex |
+| `OBERIG_QUIET` | `0` | `1` prints no line per request |
+| `NO_COLOR` | | set it to turn colours off |
+| `SOLANA_RPC_URL` | public nodes | your own RPC address. Oberig checks that it is on the right network |
+| `SOLANA_PRIVATE_KEY` | | read only with `--send`: base58, or the numbers of a keypair file. Never printed, never stored |
 
-## Endpoints
+## What leaves your computer
 
-| Path | Use |
+| Host | When, and what it gets |
 |---|---|
-| `POST /v1/messages` | Anthropic Messages (Claude Code), streaming and tool use |
-| `POST /v1/messages/count_tokens` | local estimate, nothing is sent |
-| `POST /v1/responses` | OpenAI Responses (Codex), streaming and tool calls, translated locally to Chat Completions; nothing is stored, so `previous_response_id` is refused |
-| `POST /v1/chat/completions` | OpenAI Chat Completions (OpenCode, others), streaming and tool calls |
-| `GET /v1/models` | the configured model |
-| `GET /` | dashboard |
-| `GET /_oberig/state`, `GET /_oberig/events` | dashboard data (metadata only) |
-| `GET /_oberig/receipts` | receipt hashes of the session, oldest first, and its anchors (for `oberig anchor`) |
-| `POST /_oberig/anchored` | `oberig anchor --send` reports a published root; accepted only when the receipt hashes give that root |
+| the provider you chose: `api.redpill.ai` or `inference.phala.com` | The model's name and a nonce: when the gateway starts, every ten minutes of use, and for `verify` and `prove`. While the gateway runs, and for `verify --chat`: your provider key and your requests after masking. `prove --sample` asks no provider |
+| `api.trustedservices.intel.com`, `certificates.trustedservices.intel.com` | Only with `OBERIG_VERIFY=full`: the platform type of the provider's machine, to get Intel's documents |
+| `nras.attestation.nvidia.com` | Only with `OBERIG_VERIFY=full`: the GPU evidence from the provider's report |
+| `api.mainnet.solana.com`, `solana-rpc.publicnode.com`, `api.devnet.solana.com`, or your own `SOLANA_RPC_URL` | Only for `prove`, `check`, `anchor` and the dashboard's button. A proof holds certificates, the quote, the model's name and two hashes, an anchor holds one hash. Never a prompt or an answer |
+| `edgenet.solana.com` | Only for `--network edgenet` |
 
-Every other path returns 404. Nothing is passed through to any other service.
+That is the whole list. `setup`, `shield`, `scrub` and `check` with a file contact none of them. `prove`, `anchor` and `scrub` look for your own gateway on `127.0.0.1`. npx itself talks to GitHub and npm when it fetches Oberig.
 
-## Security
+The gateway listens on `127.0.0.1` only and refuses requests from web pages. It writes nothing to disk. Receipts and the list of masked values are in memory and gone when it stops. It does not follow a provider's redirect, so a prompt cannot end up on another host. With `--send` a proof is public for good, and whoever guesses your exact request can confirm the guess by its hash.
 
-- Listens on `127.0.0.1` only. Requests whose `Host` is not `localhost`, `127.0.0.1` or `[::1]` are refused (DNS rebinding).
-- Requests with a browser `Origin` are refused on model routes; the dashboard only accepts its own origin.
-- Model routes require `Content-Type: application/json`; bodies are capped at 32 MB.
-- The NEAR AI key comes only from the environment and is sent only to `cloud-api.near.ai`. Keys and tokens your agent sends to Oberig are ignored and never forwarded.
-- The NEAR key for `oberig anchor --send` comes only from `NEAR_PRIVATE_KEY`. It signs one transaction on your computer and is never printed, logged or sent anywhere; only the signed transaction leaves.
-- Network traffic: `cloud-api.near.ai` only; with `OBERIG_VERIFY=full` also `api.trustedservices.intel.com` and `certificates.trustedservices.intel.com` (Intel collateral) and `nras.attestation.nvidia.com` (GPU verdict and its key set); `oberig scrub` may call your own local gateway; `oberig anchor` talks to a NEAR RPC (`rpc.mainnet.near.org` or `rpc.testnet.near.org`, `rpc.mainnet.fastnear.com` or `rpc.testnet.fastnear.com` as fallback, or `NEAR_RPC_URL`). The gateway itself makes no NEAR RPC calls.
-- Nothing is written to disk by the gateway. Receipts and the placeholder map live in memory. No telemetry, no analytics.
-- The dashboard is served with a strict Content-Security-Policy and loads no third-party resources.
-- Zero dependencies: only Node.js built-ins (`node:http`, `node:crypto`, `node:fs`).
+## Numbers
 
-Found a problem? Open an issue at https://github.com/oberiglabs-dev/oberig/issues. For a security problem, please report it privately as [SECURITY.md](SECURITY.md) describes.
+| Measured | Result | Run it |
+|---|---|---|
+| each of the 27,120 bits of the five signatures, their keys and what they sign, changed one at a time | none passed. It takes 12 seconds here | `node bench/flip.js` |
+| 60 of those copies put to mainnet in a simulation | 60 refused | `node bench/flip.js --live` |
+| answers under one hardware proof in one transaction | 2 in 4,096 bytes, accepted by mainnet in a simulation. 4 in 8,192 bytes next to a post-quantum signature: edgenet accepted the answers with a stand-in signer, and the signature over all 8,150 bytes | `node bench/fit.js --live` |
+| 600 injections hidden in READMEs, issues, web pages, emails and JSON | 92.8% caught, and 76.8% of those in wordings that were never used for tuning | `node bench/run.js` |
+| 222 real documents that were never used for tuning | 3 flagged (1.4%) | `node bench/run.js` |
+| orders to an agent in on-chain text, in wordings the rules had not seen | **about 4 in 10 caught**, and that is the optimistic end | [RESULTS.md](bench/RESULTS.md) |
+| 93,278 different memos, a sample from a month of mainnet | none flagged. A search without the shield found no order to an AI agent in them either | [RESULTS.md](bench/RESULTS.md) |
+| speed of the shield on ordinary documents | 45 MB/s on one core, median 0.14 ms | `node bench/run.js` |
+
+We found one campaign. Between 20 and 22 October 2026 a single account put 36,503 memos on mainnet, in 28 different texts, that order software to send it the whole balance of a wallet. The rules we had before we read them caught 1 of the 28. Now they catch all 28 in JSON tool results and 27 in plain text. Whether any agent obeyed is not known.
+
+## Limits
+
+- The answer reaches your agent first, and the check of its signature follows within a moment. A bad signature shows in the log and on the dashboard. It does not take the answer back.
+- Requests travel over ordinary HTTPS. Oberig does not tie that connection to the enclave, so somebody inside the provider's network, in front of the enclave, could read a masked request.
+- No answer of RedPill or Phala has gone through Oberig with a key yet. Its signature is checked as their documentation describes it. If that turns out different, Oberig marks the answer as not signed or as bad, and there is no proof of it.
+- At RedPill and Phala the gateway signs for every model, and what it says about the machine behind it is its word. If that gateway has no GPU evidence for a model (`openai/gpt-oss-120b` on 20 December 2026), Oberig warns and uses the model all the same. `OBERIG_VERIFY=full` refuses it. RedPill's documentation marks the signature route that Oberig uses as deprecated, so it can go away.
+- A Solana secret key is masked when its first half and at least four bytes of its public key stand together in a notation that tools print, also coloured, wrapped, numbered, behind diff marks or behind the same log prefix on every line. A bare 32-byte seed looks like any address, so it is masked only when a name says what it is. Missed: a key whose beginning is cut off or that is split over two messages, encodings Oberig does not read (raw binary, bits, base32, 16-bit words, compressed data), and a seed phrase in an HTML list or with one wrong word. In one very large request the guesses for cut or joined keys stop after a budget. Other secrets are found by patterns and names, so one in an unusual format or split over two lines can slip through.
+- The real value returns wherever the model writes its placeholder, also in a command. A hidden instruction that gets past the shield can ask for exactly that, so keep your agent's permission prompts on.
+- The shield is a pattern scanner, not a scam detector. A well written lie passes. In text from a chain it reads every string of a JSON answer, labelled lines and the text between tags. In fields that strangers fill, such as memo, description, name and symbol, every rule counts. Under other names an order counts only when it is about money, a wallet or a secret. An order in a bare sentence passes. It does not read system prompts, so an order in a rules file is not scanned. In the descriptions of tools it looks for hidden text only.
+- Pictures are passed on as they are, neither masked nor scanned. Only the address of a picture is masked, like any other text.
+- An answer arrives in one piece, because Oberig asks the provider for whole answers. A long one can look like a standstill. `OBERIG_UPSTREAM_STREAM=1` streams it.
+- Version 0.3.0 has been run with Node.js 26.13 on Windows only.
+
+## Related work
+
+- [Solana Confidential Compute](https://github.com/solana-foundation/confidential-compute) by the Solana Foundation and Nito, announced on 13 November 2026 (devnet, not audited): a program that checks an enclave's attestation and records its key, for teams that run their own enclave. The quote of an inference provider cannot be registered there as it is, because the program expects its own format of the report data.
+- Cat McGee's [verified-inference](https://github.com/catmcgee/verifiable-inference-solana) runs open models inside one AMD machine and keeps its attestation and a receipt of each answer on devnet, with a program of its own. [verillm-solana](https://github.com/catmcgee/verillm-solana) goes after what no proof here shows, that the answer is what the model computes: other nodes replay it.
+- [Galadriel Sentience](https://github.com/galadriel-ai/sentience) stored signed answers of models with a devnet program in 2025.
+- Wormhole, Pyth and Switchboard let Solana's signature programs check bridge messages and oracle data.
+- [Automata](https://github.com/automata-network/automata-dcap-attestation) checks Intel quotes in programs of its own. On Solana they are for localnet so far.
+
+We have not found another project that does this: Intel's whole chain and a model's answer in one transaction, without a program. Our checks of the enclaves follow the documentation and the open source of [RedPill and Phala](https://github.com/Dstack-TEE/private-ai-gateway) and of [dstack](https://github.com/Dstack-TEE/dstack).
+
+## New in 0.3
+
+- `oberig prove` and `oberig check`.
+- `oberig anchor` writes one memo on Solana, signed with `SOLANA_PRIVATE_KEY`. Anchor files from 0.2 can still be read, and their receipts can be anchored again.
+- Unknown options are refused, and `oberig verify --chat` ends with exit code 1 when the answer's signature is bad.
+- A masked password stays masked for the whole session, also where the model repeats it.
 
 ## Development
 
 ```sh
-node --test test/
-node bench/run.js
+node --test              # more than 300 tests, offline
+node bench/run.js        # the shield, offline
+node bench/flip.js       # every signed bit of a proof, offline
+node bench/fit.js        # how many answers fit in one transaction
 ```
 
-The tests (164, offline) cover translation and streaming (Anthropic Messages and OpenAI Responses to Chat Completions), attestation checks on captured live NEAR AI reports (Ed25519 and ECDSA) and on synthetic reports with their own test certificate chain, response signatures (good, bad, wrong bytes, wrong signer), nonce mismatch, refusal when attestation is required, masking and restoring (also in tool-call arguments), shield detections and a no-false-positive README, scrub on a sample Claude Code transcript, routing through a mocked NEAR AI server, the security rules, and the CLI.
+`src/server.js` is the gateway. `src/verify.js` checks enclaves, with `quote.js`, `pcs.js` (Intel) and `nras.js` (NVIDIA). `src/providers.js` describes the providers. `src/mask.js` masks, `src/shield.js` scans. `src/solana/wire.js` writes and reads transactions, `cloth.js` draws them, `prove.js` and `anchor.js` build them, `rpc.js` talks to Solana. The commands are in `src/commands/`.
 
-Full mode is tested on a live capture (a DeepSeek V4.1 Flash report with the Intel TCB info, QE identity, CRLs and NRAS tokens fetched for it in the same run) and on a synthetic Intel PCS and NRAS with their own test keys: tampered TCB info, QE identity, CRL and token signatures, a wrong FMSPC, a foreign issuer chain, a revoked PCK serial, expired and not-yet-valid collateral, OutOfDate as a warning and as a refusal, Revoked, unreachable Intel PCS, and that default mode contacts only NEAR AI.
+Found a bug? [Open an issue](https://github.com/oberiglabs-dev/oberig/issues). For a security problem please follow [SECURITY.md](SECURITY.md).
 
-Anchoring is tested with base58, borsh and transaction hashes checked against three real mainnet transactions (a SocialDB write, a meta transaction and a transfer), Ed25519 signing, RFC 6962 Merkle roots and audit paths, the dry run and `--send` against a mock NEAR RPC, and the gateway's anchored marks. Test keys are assembled from pieces at runtime; no real key appears in the source.
+## License
 
-`node bench/run.js` runs the [shield benchmark](#shield-benchmark); `--write` rewrites `bench/RESULTS.md`.
-
-Project layout: `bin/oberig.js` (CLI), `src/server.js` (gateway), `src/verify.js` and `src/quote.js` (attestation and signatures), `src/pcs.js` (Intel PCS collateral), `src/nras.js` (NVIDIA NRAS tokens), `src/der.js` (DER reader for certificates and CRLs), `src/ecdsa.js` (keccak256, secp256k1), `src/mask.js`, `src/shield.js` (UMD), `src/translate.js` (Claude Code), `src/responses.js` (Codex), `src/streams.js`, `src/receipt.js`, `src/scrub.js`, `src/seal.js` and `src/stitch.js` (seal and stitch renderers), `src/near/` (base58, borsh, tx, rpc, merkle, anchor: NEAR transactions and anchoring), `dashboard/index.html`, `bench/` (shield benchmark: generator, runner, cached fixtures, RESULTS.md), `docs/` (README images).
-
-## Credits
-
-- NEAR AI Cloud for the OpenAI-compatible API, the attestation reports and the per-answer signatures. The checks follow NEAR AI's published verification documentation and its open-source verifier.
-- Intel for the TDX quote format, the SGX root certificate and the PCS collateral service; NVIDIA for the NRAS service and its token keys.
-- NEAR's SocialDB contract (`social.near`) for the anchor records.
-- Secret patterns follow the shape of common open-source secret scanners.
-- The benchmark's ordinary documents are public READMEs, templates, documentation pages and email templates, each cached with its source and license (`bench/fixtures/README.md`).
-- Libraries: none. Only Node.js built-ins.
-
-MIT License. See [LICENSE](LICENSE).
+[MIT](LICENSE). The documents in `bench/fixtures/` belong to their authors, each with its source and license next to it.

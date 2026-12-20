@@ -6,3 +6,6 @@ contact_links:
   - name: Agent setup (Claude Code, Codex, OpenCode)
     url: https://github.com/oberiglabs-dev/oberig#connect-your-agent
     about: The settings for each agent are in the README.
+  - name: What a proof shows, and what it does not
+    url: https://github.com/oberiglabs-dev/oberig#who-checks-what
+    about: Solana checks the signatures, Oberig checks the links between them. The README has the whole list.

@@ -8,78 +8,165 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%230d0c0b'/%3E%3Cg stroke='%23e5412f' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M4 4l8 8M12 4l-8 8'/%3E%3C/g%3E%3C/svg%3E">
 <style>
   :root {
-    --night: #0d0c0b; --panel: #161412; --panel2: #1c1916; --line: rgba(241,234,219,.12);
-    --linen: #f1eadb; --dim: #b9b1a2; --mute: #8a8378; --red: #e5412f; --deep: #9e1b14; --gold: #e8b04a;
+    --night: #0d0c0b; --panel: #161412; --panel2: #1c1916; --cloth: #14110e; --line: rgba(241,234,219,.12);
+    --linen: #f1eadb; --dim: #b9b1a2; --mute: #918a7e; --red: #e5412f; --gold: #e8b04a;
+    --violet: #9945ff; --mint: #14f195; /* thread, only for what Solana checks */
     --mono: ui-monospace, "JetBrains Mono", "SFMono-Regular", Menlo, Consolas, monospace;
     --sans: "Fixel Text", Manrope, "Segoe UI", system-ui, -apple-system, sans-serif;
+    --cross: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='9'%3E%3Cg stroke='%23000' stroke-width='1.6' stroke-linecap='round'%3E%3Cpath d='M2 1.5l6 6M8 1.5l-6 6'/%3E%3Cpath opacity='.6' d='M11 1.5l6 6M17 1.5l-6 6'/%3E%3C/g%3E%3C/svg%3E");
   }
   * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
   html, body { margin: 0; background: var(--night); color: var(--linen); font: 15px/1.5 var(--sans); }
   body { min-height: 100vh; background:
     radial-gradient(1200px 500px at 70% -10%, rgba(229,65,47,.07), transparent 60%),
     radial-gradient(900px 400px at 0% 110%, rgba(232,176,74,.05), transparent 60%), var(--night); }
-  a { color: var(--linen); }
+  h1, h2, h3, p, dl, ol, ul { margin: 0; padding: 0; }
+  a { color: var(--gold); text-decoration: none; border-bottom: 1px solid rgba(232,176,74,.35); white-space: nowrap; }
+  a:hover { border-bottom-color: var(--gold); }
+  button { font: inherit; color: inherit; }
+  code { font-family: var(--mono); font-variant-ligatures: none; }
   :focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .wrap { max-width: 1240px; margin: 0 auto; padding: 28px 28px 40px; }
+  .ok, .anch { color: var(--gold); } .bad { color: #f05a47; } .sol { color: var(--mint); } .hint { color: var(--mute); }
+  .x { width: 11px; height: 11px; flex: 0 0 auto; fill: none; stroke-width: 2.1; stroke-linecap: round; }
+  .pill { display: inline-block; margin-left: 8px; padding: 0 8px; border: 1px solid var(--line); border-radius: 99px; color: var(--dim); font: 11px/20px var(--mono); white-space: nowrap; }
+  .note { color: var(--mute); font: 12.5px/1.5 var(--sans); }
+
   header { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; flex-wrap: wrap; }
   .brand { display: flex; align-items: flex-end; gap: 16px; }
   .brand canvas { display: block; }
   .brand .tag { font: 13px/1.3 var(--mono); color: var(--dim); padding-bottom: 6px; }
-  .status { font: 13px/1.75 var(--mono); color: var(--dim); text-align: right; }
+  .status { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 1px 14px; max-width: 640px; font: 13px/1.7 var(--mono); color: var(--dim); }
+  .status dt { color: var(--mute); } .status dd { margin: 0; overflow-wrap: anywhere; }
   .status b { color: var(--linen); font-weight: 500; }
-  .ok { color: var(--gold); } .bad { color: var(--red); }
-  .demo { display: inline-block; margin-left: 8px; padding: 0 8px; border: 1px solid var(--line); border-radius: 99px; color: var(--dim); font: 11px/20px var(--mono); }
+
   .counters { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 26px 0 22px; }
   .tile { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px 14px; }
   .tile .n { font: 600 34px/1.1 var(--mono); letter-spacing: -.02em; }
   .tile .l { color: var(--dim); font-size: 13px; margin-top: 4px; }
   .tile.gold .n { color: var(--gold); } .tile.red .n { color: var(--red); }
-  h2 { font: 500 12px/1 var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--dim); margin: 0 0 10px; display: flex; justify-content: space-between; gap: 12px; }
-  h2 span:last-child { letter-spacing: 0; text-transform: none; color: var(--mute); }
+
+  h2, h3 { font: 500 12px/1.2 var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--dim); display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; }
+  h2 { margin-bottom: 10px; }
+  h2 > span + span, h3 > span + span { letter-spacing: 0; text-transform: none; color: var(--mute); }
+
   .band { position: relative; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 22px 18px; overflow: hidden; }
   .band::before, .band::after { content: ""; position: absolute; left: 0; right: 0; height: 9px; opacity: .9;
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='9'%3E%3Cg stroke='%23e5412f' stroke-width='1.6' stroke-linecap='round'%3E%3Cpath d='M2 1.5l6 6M8 1.5l-6 6'/%3E%3C/g%3E%3Cg stroke='%239e1b14' stroke-width='1.6' stroke-linecap='round'%3E%3Cpath d='M11 1.5l6 6M17 1.5l-6 6'/%3E%3C/g%3E%3C/svg%3E");
     background-repeat: repeat-x; }
   .band::before { top: 6px; } .band::after { bottom: 6px; }
-  .seals { display: flex; gap: 12px; overflow-x: auto; padding: 10px 2px 8px; scroll-behavior: smooth; min-height: 138px; align-items: flex-start; scrollbar-color: #3a342d transparent;
-    -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 36px); mask-image: linear-gradient(90deg, transparent 0, #000 36px); }
+  .seals { display: flex; gap: 12px; overflow-x: auto; padding: 10px 2px 8px; min-height: 138px; align-items: flex-start; scrollbar-color: #3a342d transparent; }
+  .seals.cut { -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 40px); mask-image: linear-gradient(90deg, transparent 0, #000 40px); }
   .seal { flex: 0 0 auto; display: flex; flex-direction: column; align-items: center; gap: 6px; border: 0; padding: 0; background: none; cursor: pointer; border-radius: 6px; }
   .seal svg { display: block; border-radius: 6px; }
-  .seal .id { font: 11px/1 var(--mono); color: var(--mute); }
+  .seal .id { font: 11px/1 var(--mono); color: var(--mute); white-space: nowrap; }
   .seal:hover .id, .seal:focus-visible .id, .seal.sel .id { color: var(--gold); }
   .seal.sel svg { box-shadow: 0 0 0 2px var(--gold); }
-  .anch { color: var(--gold); }
-  .seal .anch { margin-left: 3px; }
-  .status a, .receipt a { color: var(--gold); text-decoration: none; border-bottom: 1px solid rgba(232,176,74,.35); }
-  .status a:hover, .receipt a:hover { border-bottom-color: var(--gold); }
-  .empty { color: var(--dim); font-size: 14px; padding: 18px 8px; line-height: 1.7; }
-  .empty code { font-family: var(--mono); color: var(--linen); background: var(--panel2); padding: 1px 6px; border-radius: 4px; }
-  .grid { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 16px; margin-top: 22px; }
-  .grid > * { min-width: 0; }
-  .tbl { overflow-x: auto; }
-  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; }
+  .empty { color: var(--dim); font: 14px/1.7 var(--sans); padding: 18px 8px; }
+  .empty code { color: var(--linen); background: var(--panel2); padding: 1px 6px; border-radius: 4px; white-space: nowrap; }
+
+  .grid { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 16px; margin-top: 22px; }
+  .card { position: relative; min-width: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 18px; }
+  /* The receipt sets the height of this row. The table scrolls inside it, however long the session gets. */
+  .requests { min-height: 340px; }
+  .tbl { position: absolute; inset: 44px 0 1px; padding: 0 18px 16px; overflow: auto; scrollbar-color: #3a342d transparent; }
   table { width: 100%; border-collapse: collapse; font: 13px/1.4 var(--mono); }
-  th { text-align: left; font-weight: 500; color: var(--mute); padding: 6px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th { position: sticky; top: 0; background: var(--panel); text-align: left; font-weight: 500; color: var(--mute); padding: 6px 8px; box-shadow: inset 0 -1px var(--line); white-space: nowrap; }
   td { padding: 7px 8px; border-bottom: 1px solid rgba(241,234,219,.06); white-space: nowrap; color: var(--dim); }
-  tr[data-id] { cursor: pointer; } tr[data-id]:hover td, tr.sel td { background: rgba(241,234,219,.04); color: var(--linen); }
-  td.v { color: var(--linen); }
+  td.v { color: var(--linen); } td.ok { color: var(--gold); } td.bad { color: #f05a47; }
+  tr[data-id] { cursor: pointer; } tr[data-id]:hover td, tr.sel td { background: rgba(241,234,219,.04); } tr.sel td:not(.ok, .bad) { color: var(--linen); }
+  tr.sel td:first-child { box-shadow: inset 2px 0 var(--gold); }
+
   .receipt { font: 13px/1.6 var(--mono); }
-  .receipt .head { display: flex; align-items: center; gap: 14px; margin-bottom: 10px; }
+  .receipt .head { display: flex; align-items: center; gap: 14px; margin-bottom: 14px; }
   .receipt .head svg { border-radius: 6px; flex: 0 0 auto; }
-  .receipt .title { color: var(--linen); font-size: 14px; }
-  .receipt dl { display: grid; grid-template-columns: 104px 1fr; gap: 2px 10px; margin: 0; }
+  .receipt .title { color: var(--linen); font-size: 14px; overflow-wrap: anywhere; }
+  .receipt dl { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 2px 10px; margin: 14px 0 12px; }
   .receipt dt { color: var(--mute); } .receipt dd { margin: 0; color: var(--linen); overflow-wrap: anywhere; }
-  .note { color: var(--mute); font-size: 12px; margin-top: 12px; line-height: 1.5; }
-  footer { margin-top: 26px; color: var(--mute); font: 12px/1.6 var(--mono); display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
-  @media (max-width: 900px) { .grid { grid-template-columns: minmax(0, 1fr); } .counters { grid-template-columns: repeat(2, 1fr); } .status { text-align: left; } }
-  @media (max-width: 520px) { .wrap { padding: 18px 16px 32px; } .tile .n { font-size: 26px; } .receipt dl { grid-template-columns: 84px minmax(0, 1fr); } }
+  /* The button that asks Solana, with thread for what Solana checks along its lower edge. */
+  .prove { position: relative; display: block; width: 100%; margin-bottom: 10px; padding: 11px 16px 18px; overflow: hidden; border: 1px solid rgba(153,69,255,.5); border-radius: 9px;
+    background: #1d1826; color: var(--linen); font: 600 14.5px/1.3 var(--sans); cursor: pointer; transition: background .15s, border-color .15s; }
+  .prove:hover { background: #271f36; border-color: var(--violet); }
+  .prove:disabled { cursor: progress; background: var(--panel2); border-color: var(--line); color: var(--dim); }
+  .prove::after, .proof::before, .proof::after { content: ""; position: absolute; left: 0; right: 0; height: 9px;
+    background: linear-gradient(90deg, var(--violet), var(--mint)); -webkit-mask: var(--cross) repeat-x; mask: var(--cross) repeat-x; }
+  .prove::after { bottom: 3px; }
+  .proof.bad::before, .proof.bad::after { background: var(--red); }
+  .prove:disabled::after, .busy::before, .busy::after { background: linear-gradient(90deg, #453f37 42%, var(--violet) 50%, #453f37 58%) 0 0 / 300% 100%; animation: thread 1.6s linear infinite; }
+  @keyframes thread { from { background-position: 100% 0; } to { background-position: 0 0; } }
+
+  .proof { margin-top: 16px; padding: 30px 22px 28px; scroll-margin-top: 14px; color: var(--dim); background:
+    radial-gradient(700px 320px at 0 0, rgba(153,69,255,.07), transparent 70%), radial-gradient(700px 320px at 100% 100%, rgba(20,241,149,.04), transparent 70%), var(--panel); }
+  .proof.bad { background: var(--panel); }
+  .busy { min-height: calc(100vh - 28px); } /* as tall as the window, so it can scroll to the top before the answer is there */
+  .proof::before { top: 7px; } .proof::after { bottom: 7px; }
+  .body { display: grid; grid-template-columns: 598px minmax(0, 1fr); grid-template-rows: auto auto 1fr; grid-template-areas: "verdict verdict" "cloth rest" "cloth chain"; column-gap: 30px; }
+  .verdict { grid-area: verdict; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; margin: 2px 0 14px; }
+  .verdict strong { font: 600 24px/1.25 var(--sans); letter-spacing: -.01em; color: var(--linen); }
+  .left { grid-area: cloth; min-width: 0; } .right { grid-area: rest; min-width: 0; } .chain { grid-area: chain; min-width: 0; }
+  .cloth { padding: 10px; background: var(--cloth); border: 1px solid var(--line); border-radius: 10px; }
+  .cloth canvas { display: block; margin: 0 auto; touch-action: pan-y; cursor: crosshair; border-radius: 2px; }
+  .busy canvas { cursor: progress; animation: breathe 1.1s ease-in-out infinite alternate; }
+  @keyframes breathe { from { opacity: .45; } to { opacity: 1; } }
+  .read { display: grid; grid-template-columns: 11px minmax(0, 1fr); gap: 0 10px; align-content: start; align-items: baseline; min-height: 68px; padding: 10px 2px 0; font: 12.5px/1.5 var(--mono); }
+  .read > * { grid-column: 2; } .read > .x { grid-column: 1; align-self: center; }
+  .read b { font: 600 14px/1.4 var(--sans); color: var(--linen); }
+  .read code { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--mute); }
+
+  .facts { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 16px; padding-bottom: 13px; border-bottom: 1px solid var(--line); }
+  .facts dt { color: var(--mute); font-size: 12px; } .facts dd { margin: 0; font: 13px/1.5 var(--mono); color: var(--linen); white-space: nowrap; }
+  .steps { list-style: none; margin: 12px 0 0; }
+  .steps li { position: relative; display: grid; grid-template-columns: 11px minmax(0, 1fr) auto 12px; gap: 0 12px; align-items: baseline; padding: 6px 8px; margin: 0 -8px; border-radius: 7px; font-size: 14.5px; }
+  .steps li > .x { align-self: center; }
+  .steps li + li::before { content: ""; position: absolute; left: 13px; top: -8px; height: 15px; border-left: 1.5px dashed rgba(241,234,219,.3); }
+  .steps b, .more b { font-weight: 400; color: var(--linen); }
+  .steps .size { font: 13px/1.5 var(--mono); text-align: right; white-space: nowrap; color: var(--linen); }
+  .busy .steps { margin: 4px 0 12px; line-height: 1.45; } .busy .steps li { grid-template-columns: 11px minmax(0, 1fr); }
+  .more { list-style: none; margin: 10px 0 0; padding-top: 10px; border-top: 1px solid var(--line); }
+  .more li { display: grid; grid-template-columns: 11px minmax(0, 1fr); gap: 0 12px; padding: 5px 8px; margin: 0 -8px; border-radius: 7px; font-size: 14.5px; line-height: 1.45; }
+  .more li > .x { margin-top: 5px; }
+  .more .why { display: block; color: var(--mute); font-size: 13px; overflow-wrap: anywhere; }
+  .more summary { cursor: pointer; list-style: none; } .more summary::-webkit-details-marker { display: none; }
+  .more u { text-decoration: none; border-bottom: 1px solid rgba(241,234,219,.3); color: var(--dim); white-space: nowrap; }
+  .more u::after { content: "Show the links"; } .more [open] u::after { content: "Hide the links"; }
+  .more details ul { list-style: none; margin: 6px 0 2px; } .more details li { display: block; padding: 1px 6px; margin: 0 -6px; font-size: 13px; }
+  .threads { list-style: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px 14px; margin-top: 8px; font-size: 13px; }
+  .threads li { display: flex; align-items: center; gap: 9px; padding: 2px 6px; margin: 0 -6px; border-radius: 5px; }
+  .proof:not(.busy) .right li:hover { background: rgba(241,234,219,.05); }
+  .chain { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
+  .cmd { display: flex; align-items: center; gap: 10px; margin: 8px 0; padding: 7px 8px 7px 14px; background: var(--night); border: 1px solid var(--line); border-radius: 8px; }
+  .cmd code { flex: 1; min-width: 0; overflow-x: auto; white-space: nowrap; font-size: 14px; color: var(--linen); scrollbar-width: none; }
+  .quiet { padding: 5px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel2); color: var(--linen); font: 13px/1.4 var(--sans); cursor: pointer; }
+  .quiet:hover { border-color: rgba(241,234,219,.35); }
+  .oops { max-width: 74ch; color: var(--linen); overflow-wrap: anywhere; } .acts { display: flex; flex-wrap: wrap; gap: 10px; margin: 14px 0 10px; }
+
+  footer { margin-top: 26px; color: var(--mute); font: 12px/1.6 var(--mono); display: flex; justify-content: space-between; gap: 4px 16px; flex-wrap: wrap; }
+
+  @media (max-width: 1180px) {
+    .grid { grid-template-columns: minmax(0, 1fr) 372px; } .opt { display: none; } .facts > div { flex: 0 0 calc(50% - 8px); }
+    .body { grid-template-columns: minmax(0, 470px) minmax(0, 1fr); grid-template-areas: "verdict verdict" "cloth rest" "chain rest"; column-gap: 24px; }
+  }
+  @media (max-width: 900px) {
+    .counters { grid-template-columns: repeat(2, 1fr); } .grid, .body { grid-template-columns: minmax(0, 1fr); }
+    .body { grid-template-areas: "verdict" "cloth" "rest" "chain"; } .left { max-width: 598px; } .busy .right { margin-top: 14px; }
+    .requests { min-height: 0; } .tbl { position: static; max-height: 400px; margin: 0 -18px -18px; } .opt { display: table-cell; }
+  }
+  @media (max-width: 640px) {
+    .wrap { padding: 18px 16px 32px; } .tile { padding: 13px 14px 12px; } .tile .n { font-size: 26px; } .opt, .opt2 { display: none; }
+    .card { padding: 16px 14px; } .proof { padding: 28px 14px 26px; } .tbl { margin: 0 -14px -16px; padding: 0 14px 12px; }
+    th, td { padding-left: 4px; padding-right: 4px; } th:first-child, td:first-child { padding-left: 8px; }
+    .cloth { padding: 3px; } .read { min-height: 88px; } .threads { grid-template-columns: minmax(0, 1fr); }
+  }
+  @media (prefers-reduced-motion: reduce) { .prove:disabled::after, .busy::before, .busy::after, .busy canvas { animation: none; } }
 </style>
 </head>
 <body>
 <div class="wrap">
   <header>
-    <div class="brand"><canvas id="mark" width="10" height="10" aria-label="oberig" role="img"></canvas><div class="tag">your agent's amulet<span id="demo"></span></div></div>
-    <div class="status" id="status" aria-live="polite">connecting to the gateway…</div>
+    <div class="brand"><h1><canvas id="mark" width="10" height="10" aria-label="oberig" role="img"></canvas></h1><div class="tag">your agent's amulet<span id="demo"></span></div></div>
+    <dl class="status" id="status" aria-live="polite"><dt>Gateway</dt><dd>connecting…</dd></dl>
   </header>
 
   <section class="counters" aria-label="Session counters">
@@ -90,243 +177,774 @@
   </section>
 
   <h2><span>Rushnyk of this session</span><span id="band-count">0 seals</span></h2>
-  <div class="band"><div class="seals" id="seals" role="list" aria-label="Seals, one per request"></div></div>
+  <div class="band"><div class="seals" id="seals" role="group" aria-label="Seals, one per request"></div></div>
 
   <div class="grid">
-    <div class="card">
-      <h2><span>Requests</span><span>metadata only</span></h2>
+    <section class="card requests" aria-label="Requests">
+      <h2><span>Requests</span><span id="key">metadata only</span></h2>
       <div class="tbl"><table>
-        <thead><tr><th>time</th><th>client</th><th>check</th><th>masked</th><th>stopped</th><th>status</th><th>took</th><th>seal</th></tr></thead>
+        <thead><tr><th>time</th><th>client</th><th>check</th><th class="opt2">masked</th><th class="opt2">stopped</th><th class="opt">status</th><th class="opt">took</th><th>seal</th></tr></thead>
         <tbody id="rows"></tbody>
       </table></div>
-    </div>
-    <div class="card receipt" id="receipt" aria-live="polite"></div>
+    </section>
+    <section class="card receipt" id="receipt" aria-label="Receipt"></section>
   </div>
+
+  <section class="card proof" id="proof" aria-label="Proof on Solana" hidden></section>
+  <p class="sr" id="say" aria-live="polite"></p>
 
   <footer>
     <span>Runs only on this computer · stores nothing · no telemetry</span>
-    <span>This page shows metadata, never prompt or answer text.</span>
+    <span>This page shows metadata, never prompt or answer text. Solana is asked only when you press the button.</span>
   </footer>
 </div>
 
+<!-- For ?demo only: the recorded transaction of test/fixtures/proof-tx.json, base64. -->
+<script type="text/plain" id="demo-tx">
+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
+2XaZbcfpBUyxGWZ3LpfCGpaa7RUELU86Sr6NWtkMa3Abo4mBl3q+f/nzYwNI0dYKyQciUIsZavoBn6upbn95k6jzGlj/7lX/apuQcwQAAgCBAAAAAAAAAJOa
+cjP3nEyplAoNs5V/BgcCmpNabix6AWs7wBO/oFSbAAAAAAsBBAAAAAAAAAAAAAAAAAB78GMoDpT7BR9d17H8Wc6arEK7lh341EtwnJsP+Hp7TfZIZXum0RiV
+if6rHVo8mp0AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAAAAA5wIGAAAAAADhBxNsma4XRasp
+npRikniQt7HJhNXvU/pYMFhK1CRttmP9+WVjuRPp4kcZBrJveq4BsYuNvsL6CYGE12XnVrmm03c+mSaUrEdtzjYQukAFEh4AAAAAAAAAAAAAAAAAAAAAAAAA
+AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+AAC8Ei0UOrdoVlulw3dP9fA6Y8iaTffB9eo4070XNAnRT4y9zDbUDnA8zLmWqdlodZB4ZBf6JrXZDRKJAlUGBV5RH/Cf1gj0cnuzzxWSeaUq8jEXtiSAJNCx
+hqzqvr9vhuxBgAFSr9poI3LTO0hONXAC4rF59kt4guDwUprSNzrZOJijtNP/uaQz9Aa5htT08pHOpGK/jem4eo8RkZMYZCPnkZTTG6Fh69rlBssZAH9hq+jf
+AQdkAvnkTVcRCeh1QQ0jb1prkd1H3Dt7NuQ9TrUxoEL/uPj786FVW3jO9P3aTMjVgooojZDTpxs3/9DwmI9V7DSykeaUKOgmi3taQ4JPAQAQAP//UgwAAAAA
+pgACADgPEsCFNLqwpmcXj8BVxMP70465ejfpJTMflTZN45DKRLNFmarBQbW0xBzOKPDH6VR2BMrhrlD5EpV7G7FDbA1kZWVwc2Vlay1haS9EZWVwU2Vlay1W
+NC4xLUZsYXNoLTEwMTc6YjIxOTFmNmM0YjNkMjZkMDRmZWNiYzlmMWY2ZTZjNDk4YTU5ZDcyZTZjYWI0YjJmYjljYjg4NjM5MmRlMzhiMTplMjM1MmVhNzFj
+NGNmNjYxODhlMTE5MjBhNWI0NWRlYzdhY2UwMTZlMzQ3Nzg0OTljYjMxNjZjMzkwZjYwZmY5AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==
+</script>
+
 <script src="/_oberig/seal.js"></script>
 <script src="/_oberig/stitch.js"></script>
+<script src="/_oberig/wire.js"></script>
+<script src="/_oberig/cloth.js"></script>
 <script>
-(function () {
+(() => {
   'use strict';
-  var Seal = window.OberigSeal, St = window.OberigStitch;
-  var reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
-  var params = new URLSearchParams(location.search);
-  var demo = params.has('demo');
-  var state = { receipts: [], counters: {}, attestation: null, model: '', guards: {}, anchors: [] };
-  var anchoredBy = {}; // receipt hash -> the latest anchor whose root includes it
-  var selected = null;
-  var $ = function (id) { return document.getElementById(id); };
-  var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
-  var short = function (a) { a = String(a || '').replace(/^0x/i, '').toLowerCase(); return a ? '0x' + a.slice(0, 4) + '…' + a.slice(-4) : 'none'; };
-  var hms = function (t) { var d = new Date(t); return [d.getHours(), d.getMinutes(), d.getSeconds()].map(function (n) { return String(n).padStart(2, '0'); }).join(':'); };
-  var VERDICT = { verified: ['✓ verified', 'ok'], attested: ['✓ attested', 'ok'], 'bad-signature': ['✗ bad signature', 'bad'], refused: ['✗ refused', 'bad'], error: ['✗ error', 'bad'], unverified: ['✗ unverified', 'bad'] };
+  const { OberigSeal: Seal, OberigStitch: St, OberigWire: W, OberigCloth: Cloth } = window;
+  const params = new URLSearchParams(location.search);
+  const demo = params.has('demo');
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const [RED, GOLD, GREY] = ['#e5412f', '#e8b04a', '#5d564b'];
+  const KEEP = 200; // receipts on the page. The gateway keeps up to 5,000 for "oberig anchor"
 
-  // Wordmark, stitched once on load.
-  function drawMark() {
-    var c = $('mark'), cell = window.innerWidth < 520 ? 4 : 6;
-    var m = St.measure('oberig', { cell: cell }), dpr = window.devicePixelRatio || 1, pad = cell;
-    c.width = Math.ceil((m.width + pad * 2) * dpr); c.height = Math.ceil((m.height + pad * 2) * dpr);
-    c.style.width = (m.width + pad * 2) + 'px'; c.style.height = (m.height + pad * 2) + 'px';
-    var ctx = c.getContext('2d');
-    var t0 = performance.now(), dur = 1600;
-    function frame(now) {
-      var p = reduce ? 1 : Math.min(1, (now - t0) / dur);
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, c.width, c.height);
-      St.drawText(ctx, 'oberig', { x: pad, y: pad, cell: cell, theme: 'night', progress: p, needle: p < 1 });
-      if (p < 1) requestAnimationFrame(frame);
+  const state = { startedAt: null, provider: null, model: '', guards: {}, attestation: null, counters: {}, receipts: [], anchors: [] };
+  const proofs = new Map(); // receipt hash -> {status: 'busy' | 'done' | 'error', light, since, ms, report, error}
+  const anchoredBy = new Map(); // receipt hash -> the latest anchor whose root includes it
+  let pinned = null; // the receipt picked by hand; without one the page follows the newest
+  let peek = null; // the seal under the pointer
+
+  // ---- helpers ----
+
+  const $ = (id) => document.getElementById(id);
+  const num = (n) => (Number.isFinite(n) ? n.toLocaleString('en-US') : 'unknown');
+  const sol = (lamports) => (lamports / 1e9).toFixed(9).replace(/\.?0+$/, '');
+  const many = (n, word) => `${num(n)} ${word}${n === 1 ? '' : 's'}`;
+  const short = (s, n = 4) => (typeof s !== 'string' ? 'none' : s.length > 2 * n + 1 ? `${s.slice(0, n)}…${s.slice(-n)}` : s);
+  const signer = (s) => (s ? `0x${short(String(s).replace(/^0x/i, '').toLowerCase())}` : 'none');
+  const secs = (ms) => `${((ms || 0) / 1000).toFixed(1)}s`;
+  const two = (n) => String(n).padStart(2, '0');
+  const clock = (t) => { const d = new Date(t); return [d.getHours(), d.getMinutes(), d.getSeconds()].map(two).join(':'); };
+  const day = (t) => { const d = new Date(t); return [d.getFullYear(), two(d.getMonth() + 1), two(d.getDate())].join('-'); };
+  const cap = (s) => String(s).charAt(0).toUpperCase() + String(s).slice(1);
+  const sentence = (s) => cap(String(s).trim()).replace(/([^.?!])$/, '$1.');
+
+  /** Makes an element. Every value becomes a text node or an attribute, so nothing from outside is read as HTML. */
+  function h(tag, props, ...kids) {
+    const el = document.createElement(tag);
+    for (const [k, v] of Object.entries(props || {})) {
+      if (typeof v === 'function') el.addEventListener(k, v);
+      else if (v !== null && v !== undefined && v !== false) el.setAttribute(k, v === true ? '' : v);
     }
-    requestAnimationFrame(frame);
+    el.append(...kids.flat(9).filter((x) => x !== null && x !== undefined && x !== false));
+    return el;
+  }
+  const row = (k, ...v) => [h('dt', null, k), h('dd', null, ...v)];
+
+  /** One small cross-stitch in a thread colour. */
+  function cross(color) {
+    const [svg, path] = ['svg', 'path'].map((t) => document.createElementNS('http://www.w3.org/2000/svg', t));
+    for (const [k, v] of [['viewBox', '0 0 10 10'], ['class', 'x'], ['aria-hidden', 'true']]) svg.setAttribute(k, v);
+    path.setAttribute('d', 'M2 8l6-6M2 2l6 6');
+    path.setAttribute('stroke', color);
+    svg.append(path);
+    return svg;
   }
 
-  var netName = function (n) { return n === 'testnet' ? 'NEAR testnet' : 'NEAR mainnet'; };
-  var shortTx = function (t) { t = String(t || ''); return t.slice(0, 6) + '…' + t.slice(-4); };
-  // Explorer links are built by the gateway from the network and the transaction hash.
-  var txLink = function (an) { return /^https:\/\/(testnet\.)?nearblocks\.io\/txns\/[1-9A-HJ-NP-Za-km-z]{32,64}$/.test(an.explorer || '') ? '<a href="' + esc(an.explorer) + '" target="_blank" rel="noopener noreferrer">tx ' + esc(shortTx(an.tx)) + '</a>' : 'tx ' + esc(shortTx(an.tx)); };
+  /** The stitched seal of a receipt. seal.js writes this markup itself, from numbers and hex digits only. */
+  function sealArt(hash, cell, progress = 1) {
+    const t = document.createElement('template');
+    t.innerHTML = Seal.svg(hash, { bg: 'night', cell, pad: 4, progress });
+    return t.content.firstChild;
+  }
 
-  function indexAnchors() {
-    anchoredBy = {};
-    state.anchors.forEach(function (an) { (an.hashes || []).forEach(function (h) { anchoredBy[h] = an; }); });
+  /** Calls step(0 to 1) on every frame for `ms`, or step(1) at once when there is nothing to animate. */
+  function animate(ms, step) {
+    if (reduce || !ms) { step(1); return; }
+    const from = performance.now();
+    requestAnimationFrame(function frame(now) {
+      const p = Math.min(1, Math.max(0, now - from) / ms);
+      step(p);
+      if (p < 1) requestAnimationFrame(frame);
+    });
+  }
+
+  // ---- the session: status, counters, seals, requests ----
+
+  const VERDICT = { verified: ['✓ verified', 'ok'], attested: ['✗ not signed', 'bad'], 'bad-signature': ['✗ bad signature', 'bad'], refused: ['✗ refused', 'bad'], error: ['✗ error', 'bad'], unverified: ['✗ unverified', 'bad'] };
+  const verdict = (r) => VERDICT[r.verdict] || [String(r.verdict), ''];
+  const netName = (n) => ({ mainnet: 'Solana mainnet', devnet: 'Solana devnet' }[n] || 'unknown network');
+  const providerName = (id) => (state.provider && (!id || id === state.provider.id) ? state.provider.name : id) || 'the provider';
+  const signsModel = () => !state.provider || state.provider.signs !== 'gateway'; // else the provider's gateway signs for every model
+  const tcbOf = (a) => (a && a.tcb && (a.tcb.model || a.tcb.gateway)) || null; // of the enclave that signs the answers
+  const find = (hash) => state.receipts.find((r) => r.hash === hash);
+  const current = () => find(pinned) || state.receipts[0];
+  const busy = () => [...proofs.values()].some((p) => p.status === 'busy');
+  const proved = (r) => { const p = proofs.get(r.hash); return !!p && p.status === 'done' && p.report.ok; };
+
+  /** The wordmark, stitched on load and again when the window asks for another size of it. */
+  function drawMark() {
+    const cell = innerWidth < 520 ? 4 : 6;
+    const dpr = devicePixelRatio || 1;
+    const size = cell * dpr;
+    if (drawMark.size === size) return;
+    drawMark.size = size;
+    const { width, height } = St.measure('oberig', { cell });
+    const c = $('mark');
+    c.width = Math.ceil((width + cell * 2) * dpr);
+    c.height = Math.ceil((height + cell * 2) * dpr);
+    c.style.width = `${width + cell * 2}px`;
+    const ctx = c.getContext('2d');
+    animate(1600, (p) => {
+      if (drawMark.size !== size) return;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, c.width, c.height);
+      St.drawText(ctx, 'oberig', { x: cell, y: cell, cell, theme: 'night', progress: p, needle: p < 1 });
+    });
+  }
+
+  /** The gateway builds this link. Anything that is not exactly this transaction on explorer.solana.com stays plain text. */
+  function txLink(an) {
+    const text = `tx ${short(an.tx)}`;
+    const end = { mainnet: '', devnet: '?cluster=devnet' }[an.network];
+    const good = typeof an.tx === 'string' && /^[1-9A-HJ-NP-Za-km-z]{64,90}$/.test(an.tx) && an.explorer === `https://explorer.solana.com/tx/${an.tx}${end}`;
+    return good ? h('a', { href: an.explorer, target: '_blank', rel: 'noopener noreferrer' }, text) : text;
   }
 
   function renderStatus() {
-    var a = state.attestation, g = state.guards || {};
-    var ver = !a ? 'checking…' : a.ok ? '<span class="ok">✓</span> enclave attested · signer <b>' + esc(short(a.signer)) + '</b>' : '<span class="bad">✗</span> not attested · ' + esc(a.error || '');
-    var last = state.anchors[state.anchors.length - 1];
-    $('status').innerHTML =
-      'Enclave&nbsp; <b>NEAR AI · ' + esc(state.model) + '</b><br>' +
-      'Verified ' + ver + '<br>' +
-      'Guards&nbsp;&nbsp; mask ' + (g.mask === false ? 'off' : 'on') + ' · shield ' + (g.shield === 'block' || !g.shield ? 'on' : esc(g.shield)) + ' · seals on' +
-      (last ? '<br>Anchored <span class="anch">◈</span> ' + last.count + ' receipt' + (last.count === 1 ? '' : 's') + ' · ' + netName(last.network) + ' · ' + txLink(last) : '');
-  }
-
-  function markSeals() {
-    document.querySelectorAll('.seal').forEach(function (b) {
-      var on = !!anchoredBy[b.dataset.id], has = b.querySelector('.anch');
-      if (on && !has) { var s = document.createElement('span'); s.className = 'anch'; s.title = 'anchored on NEAR'; s.textContent = '◈'; b.querySelector('.id').appendChild(s); }
-      if (!on && has) has.remove();
-    });
+    const a = state.attestation;
+    const g = state.guards;
+    const last = state.anchors[state.anchors.length - 1];
+    $('status').replaceChildren(
+      ...row('Enclave', h('b', null, `${providerName()} · ${state.model}`)),
+      ...row('Verified', !a ? 'checking…' : a.ok ? [h('span', { class: 'ok' }, '✓'), ' attested · signer ', h('b', null, signer(a.signer)), tcbOf(a) && ` · Intel TCB ${tcbOf(a)}`]
+        : [h('span', { class: 'bad' }, '✗'), ` not attested · ${a.error || 'the check failed'}`]),
+      ...row('Guards', `mask ${g.mask === false ? 'off' : 'on'} · shield ${!g.shield || g.shield === 'block' ? 'on' : g.shield} · seals on`),
+      ...(last ? row('Anchored', h('span', { class: 'anch' }, '◈'), ` ${many(last.count, 'receipt')} · ${netName(last.network)} · `, txLink(last)) : []),
+    );
   }
 
   function renderCounters() {
-    var c = state.counters || {};
-    $('c-verified').textContent = c.verifiedAnswers || 0;
-    $('c-secrets').textContent = c.secretsKeptHome || 0;
-    $('c-stopped').textContent = c.hiddenStopped || 0;
-    $('c-scrubbed').textContent = c.tracesScrubbed || 0;
+    const c = state.counters;
+    for (const [id, n] of [['verified', c.verifiedAnswers], ['secrets', c.secretsKeptHome], ['stopped', c.hiddenStopped], ['scrubbed', c.tracesScrubbed]]) $(`c-${id}`).textContent = num(n || 0);
   }
 
-  function sealSvg(r, p, cell) { return Seal.svg(r.hash, { bg: 'night', cell: cell || 5, pad: 4, progress: p }); }
+  /** The marks after a seal: × in mint when Solana accepted its proof while this page was open, ◈ when it is in an anchored root. */
+  function marks(r) {
+    const an = anchoredBy.get(r.hash);
+    return [proved(r) && h('span', { class: 'sol', title: 'Solana accepted the proof in a dry run' }, ' ×'), an && h('span', { class: 'anch', title: `anchored on ${netName(an.network)}` }, ' ◈')].filter(Boolean);
+  }
 
-  function addSeal(r, animate) {
-    var b = document.createElement('button');
-    b.className = 'seal'; b.type = 'button'; b.setAttribute('role', 'listitem');
-    b.setAttribute('aria-label', 'Seal ' + r.id + ', ' + (VERDICT[r.verdict] || [r.verdict])[0] + ', ' + hms(r.time));
-    b.dataset.id = r.hash;
-    b.innerHTML = sealSvg(r, animate && !reduce ? 0 : 1) + '<span class="id">' + esc(r.id) + (anchoredBy[r.hash] ? '<span class="anch" title="anchored on NEAR">◈</span>' : '') + '</span>';
-    b.addEventListener('mouseenter', function () { showReceipt(r); });
-    b.addEventListener('focus', function () { showReceipt(r); });
-    b.addEventListener('click', function () { selected = r.hash; showReceipt(r); });
-    var list = $('seals');
-    var empty = list.querySelector('.empty'); if (empty) empty.remove();
-    list.appendChild(b);
-    list.scrollLeft = list.scrollWidth;
-    if (animate && !reduce) {
-      var t0 = performance.now(), dur = 1300;
-      (function step(now) {
-        var p = Math.min(1, (now - t0) / dur);
-        b.querySelector('svg').outerHTML = sealSvg(r, p);
-        if (p < 1) requestAnimationFrame(step);
-      })(t0);
+  function addSeal(r, sewn) {
+    const look = () => { peek = r.hash; renderReceipt(); };
+    const b = h('button', { class: 'seal', type: 'button', 'data-id': r.hash, 'aria-label': `Seal ${r.id}, ${verdict(r)[0]}, ${clock(r.time)}`, mouseenter: look, focus: look, blur: endPeek, click: () => select(r.hash) },
+      sealArt(r.hash, 5, sewn ? 1 : 0), h('span', { class: 'id' }, r.id));
+    const empty = $('seals').querySelector('.empty');
+    if (empty) empty.remove();
+    $('seals').append(b);
+    if (!sewn) animate(1300, (p) => b.firstChild.replaceWith(sealArt(r.hash, 5, p)));
+  }
+
+  function renderBand() {
+    const list = $('seals');
+    for (const b of list.querySelectorAll('.seal')) {
+      const r = find(b.dataset.id);
+      if (!r) { b.remove(); continue; }
+      const sel = r === current();
+      b.classList.toggle('sel', sel);
+      b.setAttribute('aria-current', sel);
+      b.lastChild.replaceChildren(r.id, ...marks(r));
     }
-    $('band-count').textContent = list.querySelectorAll('.seal').length + ' seal' + (list.querySelectorAll('.seal').length === 1 ? '' : 's');
+    $('band-count').textContent = many(state.receipts.length, 'seal');
+    if (!state.receipts.length) list.replaceChildren(h('div', { class: 'empty' }, 'No requests yet. Point your agent at ', h('code', null, location.origin), ' (run ', h('code', null, 'oberig setup'), ' for the exact lines). Each answer adds a seal here.'));
   }
 
   function renderRows() {
-    var rows = state.receipts.slice(0, 40).map(function (r) {
-      var v = VERDICT[r.verdict] || [r.verdict, ''];
-      return '<tr data-id="' + esc(r.hash) + '"' + (selected === r.hash ? ' class="sel"' : '') + '><td>' + hms(r.time) + '</td><td class="v">' + esc(r.client) + '</td><td class="' + v[1] + '">' + esc(v[0]) +
-        '</td><td>' + ((r.masked && r.masked.total) || 0) + '</td><td>' + ((r.shield && r.shield.stopped) || 0) + '</td><td>' + esc(r.status) +
-        '</td><td>' + ((r.ms || 0) / 1000).toFixed(1) + 's</td><td class="v">' + esc(r.id) + (anchoredBy[r.hash] ? ' <span class="anch" title="anchored on NEAR">◈</span>' : '') + '</td></tr>';
-    });
-    $('rows').innerHTML = rows.join('') || '<tr><td colspan="8">no requests yet</td></tr>';
+    $('rows').replaceChildren(...state.receipts.map((r) => h('tr', { 'data-id': r.hash, class: r === current() && 'sel' },
+      h('td', null, clock(r.time)), h('td', { class: 'v' }, r.client), h('td', { class: verdict(r)[1] }, verdict(r)[0]),
+      h('td', { class: 'opt2' }, (r.masked && r.masked.total) || 0), h('td', { class: 'opt2' }, (r.shield && r.shield.stopped) || 0),
+      h('td', { class: 'opt' }, r.status), h('td', { class: 'opt' }, secs(r.ms)), h('td', { class: 'v' }, r.id, marks(r)))));
+    if (!state.receipts.length) $('rows').append(h('tr', null, h('td', { colspan: 8 }, 'no requests yet')));
+    $('key').replaceChildren('metadata only',
+      ...(state.receipts.some(proved) ? [' · ', h('span', { class: 'sol' }, '×'), ' proved'] : []),
+      ...(state.receipts.some((r) => anchoredBy.has(r.hash)) ? [' · ', h('span', { class: 'anch' }, '◈'), ' anchored'] : []));
   }
 
-  function sigText(s) {
+  // ---- one receipt ----
+
+  function signatureText(s) {
     if (!s || s.status === 'none') return 'not checked';
-    if (s.status === 'verified') return '✓ verified · ' + (s.kind === 'provider_tee' ? 'model TEE key' : 'gateway key');
-    if (s.status === 'failed') return '✗ ' + (s.reason || 'failed');
-    return 'unavailable' + (s.reason ? ' · ' + s.reason : '');
+    if (s.status === 'verified') return `✓ verified · ${s.kind === 'provider_tee' ? 'model' : 'gateway'} TEE key`;
+    if (s.status === 'failed') return `✗ ${s.reason || 'failed'}`;
+    return `unavailable${s.reason ? ` · ${s.reason}` : ''}`;
   }
 
-  function anchorText(an) {
-    if (!an) return 'not yet · <span style="color:var(--mute)">oberig anchor</span>';
-    return '<span class="anch">◈</span> ' + netName(an.network) + ' · ' + esc(an.account) + (an.block ? ' · block ' + esc(an.block) : '') + ' · root ' + esc(String(an.root).slice(0, 8)) + '… · ' + txLink(an);
+  /** Null when Solana can check this answer, else the reason why it cannot. */
+  function unprovable(r) {
+    const s = r.signature || {};
+    if (!r.responseHash) return 'There was no answer, so there is nothing to prove.';
+    if (s.status === 'failed') return 'The signature on this answer does not verify, so there is nothing to prove.';
+    if (s.status !== 'verified') return 'This answer came without an enclave signature, so there is nothing to prove.';
+    if (s.algo && s.algo !== 'ed25519') return `This answer was signed with ${s.algo}. Proofs on Solana need Ed25519 (OBERIG_SIGNING_ALGO=ed25519).`;
+    return null;
   }
 
-  function showReceipt(r) {
+  function proveBlock(r) {
+    const why = unprovable(r);
+    if (why) return [h('p', { class: 'note' }, why)];
+    const p = proofs.get(r.hash) || {};
+    return [
+      h('button', { class: 'prove', type: 'button', disabled: busy(), click: () => prove(r) }, p.status === 'busy' ? 'Asking Solana…' : `Prove on Solana${p.status === 'done' ? ' again' : ''}`),
+      h('p', { class: 'note' }, `Asks a public Solana node (or your own, with SOLANA_RPC_URL) to check this answer. It gets hashes, signatures, keys${signsModel() ? ", certificates and the model's name" : ' and certificates'}, never prompt or answer text. Nothing goes on chain and nothing is paid.`),
+    ];
+  }
+
+  function renderReceipt() {
+    const r = find(peek) || current();
+    const box = $('receipt');
     if (!r) {
-      $('receipt').innerHTML = '<h2><span>Receipt</span></h2><div class="empty">Hover or select a seal to read its receipt.</div>';
+      box.replaceChildren(h('h2', null, h('span', null, 'Receipt')), h('div', { class: 'empty' }, 'Point at a seal to read its receipt, click to keep it open. An answer that the enclave signed can be proved on Solana: ', h('a', { href: '/?demo&proof' }, 'see a recorded proof'), '.'));
       return;
     }
-    var kinds = r.masked && r.masked.kinds ? Object.keys(r.masked.kinds).map(function (k) { return k.toLowerCase() + ' ' + r.masked.kinds[k]; }).join(' · ') : '';
-    var a = r.attestation || {};
-    var v = VERDICT[r.verdict] || [r.verdict, ''];
-    $('receipt').innerHTML = '<h2><span>Receipt</span><span>seal ' + esc(r.id) + '</span></h2>' +
-      '<div class="head">' + sealSvg(r, 1, 4) + '<div><div class="title">' + esc(r.client) + ' → near</div><div class="' + v[1] + '">' + esc(v[0]) + '</div><div style="color:var(--mute)">' + new Date(r.time).toLocaleString() + '</div></div></div>' +
-      '<dl>' +
-      '<dt>model</dt><dd>' + esc(r.model) + '</dd>' +
-      '<dt>enclave</dt><dd>' + (a.ok ? '✓ attested · ' + esc(short(a.signer)) : r.attestation ? '✗ not attested' + (a.error ? ' · ' + esc(a.error) : '') : 'not checked for this request') + '</dd>' +
-      '<dt>signature</dt><dd>' + esc(sigText(r.signature)) + '</dd>' +
-      '<dt>masked</dt><dd>' + ((r.masked && r.masked.total) || 0) + (kinds ? ' · ' + esc(kinds) : '') + '</dd>' +
-      '<dt>shield</dt><dd>' + ((r.shield && r.shield.stopped) || 0) + ' ' + (r.shield && r.shield.mode === 'warn' ? 'flagged' : 'stopped') + (r.shield && r.shield.rules && r.shield.rules.length ? ' · ' + esc(r.shield.rules.join(', ')) : '') + '</dd>' +
-      '<dt>request</dt><dd>sha256 ' + esc(String(r.requestHash || '').slice(0, 16)) + '…</dd>' +
-      '<dt>response</dt><dd>sha256 ' + esc(String(r.responseHash || '').slice(0, 16)) + '…</dd>' +
-      '<dt>status</dt><dd>' + esc(r.status) + ' · ' + ((r.ms || 0) / 1000).toFixed(1) + 's' + (r.tokens ? ' · ' + (r.tokens.in || 0) + ' in / ' + (r.tokens.out || 0) + ' out' : '') + '</dd>' +
-      '<dt>receipt</dt><dd>sha256 ' + esc(String(r.hash).slice(0, 16)) + '…</dd>' +
-      '<dt>anchored</dt><dd>' + anchorText(anchoredBy[r.hash]) + '</dd>' +
-      '</dl>' +
-      '<div class="note">The hashes cover the exact bytes sent to and received from NEAR AI (after masking). All instances of a model share one signing key, so a signer match shows the attested key signed the answer, not which machine.</div>';
+    const hadFocus = box.contains(document.activeElement);
+    const a = r.attestation;
+    const s = r.shield || {};
+    const m = r.masked || {};
+    const an = anchoredBy.get(r.hash);
+    const hash = (x) => (x ? h('span', { title: x }, `sha256 ${String(x).slice(0, 16)}…`) : 'none');
+    box.replaceChildren(
+      h('h2', null, h('span', null, 'Receipt'), h('span', null, `seal ${r.id}`)),
+      h('div', { class: 'head' }, sealArt(r.hash, 4), h('div', null, h('div', { class: 'title' }, `${r.client} → ${providerName(r.provider)}`), h('div', { class: verdict(r)[1] }, verdict(r)[0]), h('div', { class: 'hint' }, `${day(r.time)} ${clock(r.time)}`))),
+      ...proveBlock(r),
+      h('dl', null,
+        // Only Oberig's own words. The provider's error text is left out: it could repeat part of the prompt.
+        (r.verdict === 'refused' || r.status === 499) && r.reason && row('reason', r.reason),
+        row('model', r.model),
+        row('enclave', !a ? 'not checked for this request' : a.ok ? `✓ attested · ${signer(a.signer)}${tcbOf(a) ? ` · TCB ${tcbOf(a)}` : ''}` : `✗ not attested${a.error ? ` · ${a.error}` : ''}`),
+        row('signature', signatureText(r.signature)),
+        row('masked', [m.total || 0, ...Object.entries(m.kinds || {}).map(([k, n]) => `${k.toLowerCase().replace(/_/g, ' ')} ${n}`)].join(' · ')),
+        row('shield', `${s.stopped || 0} ${s.mode === 'warn' ? 'flagged' : 'stopped'}${s.rules && s.rules.length ? ` · ${s.rules.join(', ')}` : ''}`),
+        row('request', hash(r.requestHash)),
+        row('response', hash(r.responseHash)),
+        row('status', `${r.status} · ${secs(r.ms)}${r.tokens ? ` · ${num(r.tokens.in || 0)} in, ${num(r.tokens.out || 0)} out` : ''}`),
+        row('receipt', hash(r.hash)),
+        an ? row('anchored', h('span', { class: 'anch' }, '◈'), ` ${netName(an.network)}${an.slot ? ` · slot ${num(an.slot)}` : ''} · payer `, h('span', { title: an.payer }, short(an.payer)), ` · root ${String(an.root).slice(0, 8)}… · `, txLink(an))
+          : row('anchored', 'not yet ', h('span', { class: 'hint' }, '· oberig anchor'))),
+      h('p', { class: 'note' }, `The hashes cover the exact bytes sent to and received from ${providerName(r.provider)}, after masking. ${signsModel() ? 'All machines that serve a model share one signing key' : 'The gateway signs for every model it serves'}, so a match shows that the attested key signed the answer, not which machine ran the model.`),
+    );
+    const button = hadFocus && box.querySelector('.prove');
+    if (button) button.focus({ preventScroll: true });
   }
 
-  function emptyBand() {
-    $('seals').innerHTML = '<div class="empty">No requests yet. Point your agent at <code>' + esc(location.origin) + '</code> (run <code>oberig setup</code> for the exact lines). Each answer adds a seal here.</div>';
+  function render() { renderBand(); renderRows(); renderReceipt(); renderProof(); }
+  function endPeek() { if (peek) { peek = null; renderReceipt(); } }
+  /** Keeps a receipt open. Picking the newest one goes back to following the session, unless it has a proof to look at. */
+  function select(hash) {
+    pinned = hash === state.receipts[0].hash && !proofs.has(hash) ? null : hash;
+    peek = null;
+    render();
   }
+
+  // ---- the cloth ----
+
+  let cloth = null; // the one on the page now: {fit, sew, light}
+
+  /**
+   * A transaction as cloth, one stitch per byte: wire.js says what each byte is, cloth.js
+   * picks the thread. The stitches are drawn once, into `full`. Lighting up a field only
+   * copies pieces of that picture, so it keeps up with the pointer.
+   * Without bytes it is bare cloth. `tell(stitch, at)` hears which byte is pointed at.
+   */
+  function makeCloth(box, { bytes = null, map = [], limit, tell }) {
+    const SIDE = Cloth.SIDE;
+    const list = bytes ? Cloth.stitches(bytes, map) : [];
+    const rows = Math.ceil(limit / SIDE);
+    const canvas = h('canvas');
+    const full = h('canvas');
+    const frame = h('div', null, canvas);
+    const out = canvas.getContext('2d');
+    const pic = full.getContext('2d');
+    let cell = 0; // a stitch in device pixels, always whole, so the copied pieces fit exactly
+    let ratio = 0; // device pixels per CSS pixel
+    let sewn = 0;
+    let lit = []; // ranges of bytes, [start, end]
+    let at = -1; // the byte pointed at
+
+    function line(color, alpha, width, x0, y0, x1, y1) {
+      Object.assign(pic, { strokeStyle: color, globalAlpha: alpha, lineWidth: width * cell });
+      pic.beginPath();
+      pic.moveTo(x0 * cell, y0 * cell);
+      pic.lineTo(x1 * cell, y1 * cell);
+      pic.stroke();
+    }
+    function sewTo(n) {
+      for (; sewn < n; sewn++) {
+        const { x, y, color } = list[sewn];
+        line(color, 0.8, 0.28, x + 0.17, y + 0.83, x + 0.83, y + 0.17);
+        line(color, 1, 0.28, x + 0.17, y + 0.17, x + 0.83, y + 0.83);
+        if (cell > 5) line('#fff', 0.38, 0.07, x + 0.34, y + 0.28, x + 0.66, y + 0.6); // light on the upper thread
+      }
+    }
+
+    function fit() {
+      const dpr = devicePixelRatio || 1;
+      const next = Math.max(2, Math.floor(frame.clientWidth * dpr / SIDE));
+      if (next === cell && dpr === ratio) return;
+      cell = next;
+      ratio = dpr;
+      for (const c of [canvas, full]) { c.width = SIDE * cell; c.height = rows * cell; }
+      canvas.style.width = `${SIDE * cell / dpr}px`;
+      pic.lineCap = 'round';
+      pic.fillStyle = Cloth.CLOTH.bg;
+      pic.fillRect(0, 0, full.width, full.height);
+      pic.fillStyle = Cloth.CLOTH.hole;
+      const d = Math.max(1, Math.round(cell * 0.18));
+      for (let y = 0; y <= rows; y++) for (let x = 0; x <= SIDE; x++) pic.fillRect(x * cell - (d >> 1), y * cell - (d >> 1), d, d);
+      const n = sewn;
+      sewn = 0;
+      sewTo(n);
+      draw();
+    }
+
+    function draw() {
+      out.clearRect(0, 0, canvas.width, canvas.height);
+      out.globalAlpha = lit.length ? 0.2 : 1;
+      out.drawImage(full, 0, 0);
+      out.globalAlpha = 1;
+      out.beginPath();
+      const edge = (x0, y0, x1, y1) => { out.moveTo(x0 * cell, y0 * cell); out.lineTo(x1 * cell, y1 * cell); };
+      for (const [start, end] of lit) {
+        for (let i = start; i < end; i++) {
+          const x = i % SIDE;
+          const y = Math.floor(i / SIDE);
+          if (i === start || x === 0) { // one copy per row of the field
+            const w = Math.min(end - i, SIDE - x) * cell;
+            out.drawImage(full, x * cell, y * cell, w, cell, x * cell, y * cell, w, cell);
+          }
+          if (i - SIDE < start) edge(x, y, x + 1, y);
+          if (i + SIDE >= end) edge(x, y + 1, x + 1, y + 1);
+          if (i === start || x === 0) edge(x, y, x, y + 1);
+          if (i === end - 1 || x === SIDE - 1) edge(x + 1, y, x + 1, y + 1);
+        }
+      }
+      Object.assign(out, { strokeStyle: 'rgba(241,234,219,.6)', lineWidth: Math.max(1, cell * 0.1) });
+      out.stroke();
+      if (!list[at]) return;
+      Object.assign(out, { strokeStyle: '#fff', lineWidth: Math.max(1.5, cell * 0.2) });
+      out.strokeRect((at % SIDE) * cell, Math.floor(at / SIDE) * cell, cell, cell);
+    }
+
+    function point(next) {
+      if (next === at || sewn < list.length) return;
+      at = next;
+      const s = list[at];
+      lit = s ? [[s.start, s.end]] : [];
+      if (s) { canvas.setAttribute('aria-valuenow', at); canvas.setAttribute('aria-valuetext', `byte ${num(at)}: ${s.label}`); }
+      tell(s, at);
+      draw();
+    }
+
+    if (bytes) {
+      // To a screen reader the cloth is a slider over the bytes. Arrows move by one stitch, page keys by one field.
+      for (const [k, v] of Object.entries({ tabindex: 0, role: 'slider', 'aria-label': 'Byte of the transaction', 'aria-valuemin': 0, 'aria-valuemax': bytes.length - 1, 'aria-valuenow': 0, 'aria-valuetext': 'use the arrow keys' })) canvas.setAttribute(k, v);
+      const under = (e) => {
+        const r = canvas.getBoundingClientRect();
+        const x = Math.floor((e.clientX - r.left) / r.width * SIDE);
+        const y = Math.floor((e.clientY - r.top) / r.height * rows);
+        point(x >= 0 && x < SIDE && y >= 0 && y < rows ? y * SIDE + x : -1);
+      };
+      canvas.addEventListener('pointermove', under);
+      canvas.addEventListener('pointerdown', under);
+      canvas.addEventListener('pointerleave', (e) => { if (e.pointerType !== 'touch') point(-1); });
+      canvas.addEventListener('blur', () => point(-1));
+      canvas.addEventListener('keydown', (e) => {
+        const s = list[Math.max(0, at)];
+        const next = { ArrowRight: at + 1, ArrowLeft: at - 1, ArrowDown: at + SIDE, ArrowUp: at - SIDE, PageDown: s.end, PageUp: s.start - 1, Home: 0, End: list.length - 1, Escape: null }[e.key];
+        if (next === undefined) return;
+        e.preventDefault();
+        point(next === null ? -1 : Math.max(0, Math.min(next, list.length - 1)));
+      });
+    }
+    box.replaceChildren(frame);
+    const watch = new ResizeObserver(() => { if (frame.isConnected) fit(); else watch.disconnect(); });
+    watch.observe(frame);
+    fit();
+
+    return {
+      fit,
+      sew: (ms) => animate(ms, (p) => { sewTo(Math.round(p * list.length)); draw(); }),
+      light(ranges) { if (sewn < list.length) return; at = -1; lit = ranges; draw(); },
+    };
+  }
+
+  /** What is written in a field, in the form people know it by. */
+  function fieldValue(bytes, s) {
+    const b = bytes.subarray(s.start, s.end);
+    const text = String.fromCharCode(...b);
+    if (b.every((x) => x === 0)) return s.label === "the fee payer's signature" ? 'empty: nobody signed this dry run' : 'all zero';
+    if (s.id === 'nonce' || /^(address|recent blockhash)/.test(s.label)) return W.b58encode(b);
+    if (s.id === 'answer') return text; // printable ASCII: wire.js takes nothing else for an answer
+    if (/ limit$/.test(s.label)) return num(b.reduceRight((n, x) => n * 256 + x, 0));
+    if (/: (issuer|subject)$/.test(s.label)) { // the names in it: 55 04 <kind of name> <kind of text> <length> <text>
+      return [...text.matchAll(/U\x04[^][\x0c\x13]([^])/g)].map((m) => text.slice(m.index + 5, m.index + 5 + m[1].charCodeAt(0))).join(' · ');
+    }
+    if (/: valid from and to$/.test(s.label)) return [...text.matchAll(/(\d\d)(\d\d)(\d\d)\d{6}Z/g)].map((m) => `20${m[1]}-${m[2]}-${m[3]}`).join(' to ');
+    return W.hex(b);
+  }
+
+  // ---- proof on Solana ----
+
+  /**
+   * The gateway's answer, with its transaction taken apart here. What the panel says about the
+   * proof is read from these bytes: the steps, the links between the keys, where each part is.
+   */
+  function takeApart(report) {
+    const bytes = W.unb64(report.transaction);
+    const tx = W.parse(bytes);
+    const proof = W.readProof(tx);
+    const where = ({ ix, at, length }) => { const from = tx.instructions[ix].at + at; return [from, from + length]; };
+    return { ...report, bytes, proof, limit: W.LIMIT[tx.version], map: W.describe(bytes), parts: proof.steps.map((s) => [s.at.sig, s.at.key, s.at.msg].map(where)) };
+  }
+
+  /** What to type for this receipt: its seal, or more of its hash when another one starts the same way. */
+  function sealOf(r) {
+    let n = 4;
+    while (n < 64 && state.receipts.some((x) => x !== r && x.hash.slice(0, n) === r.hash.slice(0, n))) n++;
+    return r.hash.slice(0, n);
+  }
+
+  const quiet = (text, click) => h('button', { class: 'quiet', type: 'button', click }, text);
+
+  /** A line for the terminal, with a button that copies it. */
+  function command(text) {
+    const line = h('code', null, text);
+    const button = quiet('copy', async () => {
+      try { await navigator.clipboard.writeText(text); button.textContent = 'copied'; } catch { getSelection().selectAllChildren(line); button.textContent = 'selected'; }
+      setTimeout(() => { button.textContent = 'copy'; }, 1600);
+    });
+    return h('div', { class: 'cmd' }, line, button);
+  }
+
+  function busyView(p) {
+    const box = h('div', { class: 'cloth' });
+    const plan = [
+      'Solana gives a recent blockhash.',
+      ...(p.light ? ['The signature and the text it covers go into one small transaction.'] : [
+        `The enclave at ${providerName()} returns a fresh Intel quote with that blockhash inside.`,
+        "Oberig checks the quote here, then puts it, Intel's certificates and the signed hashes into one transaction."]),
+      'Solana runs the transaction without recording it, then runs it again with one bit changed.',
+    ];
+    return {
+      cloth: () => makeCloth(box, { limit: p.light ? W.LIMIT.legacy : W.LIMIT.v1 }),
+      nodes: [h('div', { class: 'body' },
+        h('p', { class: 'verdict' }, h('strong', null, 'Asking Solana'), h('span', { id: 'took' }, '0.0 s')),
+        h('div', { class: 'left' }, box),
+        h('div', { class: 'right' }, h('p', null, 'What happens now:'), h('ol', { class: 'steps' }, plan.map((t) => h('li', null, cross(GREY), h('span', null, t)))), h('p', { class: 'note', id: 'late' }, 'This takes 2 to 5 seconds.')))],
+    };
+  }
+
+  function errorView(r, p) {
+    const acts = p.instead ? [quiet('Open the recorded proof', () => prove(find(p.instead)))] : [quiet('Try again', () => prove(r, p.light)), !p.light && quiet('Prove the short form', () => prove(r, true))];
+    return {
+      nodes: [
+        h('p', { class: 'verdict' }, h('strong', null, 'No proof this time')),
+        h('p', { class: 'oops' }, sentence(String(p.error).replace(/,? or use --light\b/, ', or use the short form below')), ' Nothing was sent on chain.'),
+        h('div', { class: 'acts' }, acts),
+        acts[1] && h('p', { class: 'note' }, 'The short form shows which key signed the answer, not that the key belongs to an enclave.'),
+      ],
+    };
+  }
+
+  /** Solana's answer in one line. It counts only when the same node refuses the transaction with one bit changed. */
+  const answerOf = (rep) => (rep.ok ? `${rep.networkName} accepts it` : rep.accepted ? 'The control run failed' : `${rep.networkName} refuses it`);
+
+  function doneView(r, p) {
+    const { bytes, proof, map, parts, limit, networkName, changedBit: bit, ...run } = p.report;
+    const chain = proof.kind === 'chain';
+    const thread = (id) => (Cloth.THREADS[id] || Cloth.THREADS.other).color;
+    const lines = h('div', { class: 'read' });
+    const tell = (color, title, ...more) => lines.replaceChildren(cross(color), h('b', null, title), ...more.filter(Boolean).map((t, i) => h(i ? 'code' : 'span', null, t)));
+    const idle = () => tell(thread('table'), 'One stitch per byte', `${many(bytes.length, 'byte')}. Point at one to name it.`);
+    const box = h('div', { class: 'cloth' });
+
+    /** Pointing at a line of text lights up the bytes it is about. */
+    const lights = (ranges, ...say) => ({
+      pointerenter: () => { cloth.light(ranges); tell(...say); },
+      pointerleave: (e) => { if (e.pointerType !== 'touch') { cloth.light([]); idle(); } },
+    });
+    const bytesOf = (test) => map.filter(test).reduce((out, s) => { // neighbours become one range
+      const last = out[out.length - 1];
+      if (last && last[1] === s.start) last[1] = s.end; else out.push([s.start, s.end]);
+      return out;
+    }, []);
+
+    const steps = proof.steps.map((s, i) => {
+      const size = many(s.msg.length, 'byte');
+      const what = chain && s.id === 'answer' ? 'The signature, the key inside the quote, the text in the memo. Nothing is copied.' : `The signature, the key and the ${size} it covers.`;
+      return h('li', lights(parts[i], thread(s.id), cap(`${s.by} signed ${s.what}`), what),
+        cross(thread(s.id)), h('span', null, h('b', null, cap(s.by)), ' signed ', h('b', null, s.what)), h('span', { class: 'size' }, size), h('span', { class: run.ok ? 'sol' : 'hint' }, run.ok ? '✓' : '·'));
+    });
+
+    const says = (color, title, why) => [cross(color), h('span', null, h('b', null, title), h('span', { class: 'why' }, why))];
+    const [was, now] = [bytes[bit.at], bytes[bit.at] ^ 1].map((x) => String.fromCharCode(x));
+    const digit = /^[0-9a-z]{2}$/.test(was + now) ? `The answer's hash ended in ${was}, now in ${now}. ` : '';
+    const good = proof.links.filter((l) => l.ok).length;
+    const checks = [
+      chain && h('li', lights(bytesOf((s) => s.id === 'nonce' || s.label === 'recent blockhash'), thread('nonce'), 'The same 32 bytes, twice', "The transaction's blockhash, and the nonce inside the quote.", proof.blockhash),
+        proof.fresh ? says(thread('nonce'), 'The quote is fresh', `Its nonce is this transaction's blockhash, ${short(proof.blockhash)}, so it is newer than that block.`)
+          : says(RED, 'The quote was made for another transaction', 'Its nonce is not the blockhash of this one.')),
+      h('li', lights([[bit.at, bit.at + 1]], thread('answer'), `Byte ${num(bit.at)}, the last one of the answer's hash`, 'The one bit was changed here.'),
+        bit.refused ? says(thread('signer'), 'One bit changed: refused', digit + sentence(bit.solana))
+          : bit.solana === 'accepted' ? says(RED, 'One bit changed: accepted', 'This should not happen. Do not trust this node.')
+            : says(RED, 'One bit changed: no verdict on the signature', sentence(bit.solana))),
+      chain && h('li', null, cross(good === proof.links.length ? GOLD : RED), h('details', null,
+        h('summary', null, h('b', null, `The keys belong together: ${good} of ${proof.links.length} links hold`), h('span', { class: 'why' }, 'Solana does not check this part. Oberig does. ', h('u'))),
+        h('ul', null, proof.links.map((l) => h('li', lights(parts[l.step], GOLD, cap(l.label), 'Oberig compares these bytes. Solana does not.'),
+          h('span', { class: l.ok ? 'ok' : 'bad' }, l.ok ? '✓ ' : '✗ '), l.label, l.detail && h('span', { class: 'hint' }, ` · ${l.detail}`)))))),
+    ];
+    const named = new Set(proof.steps.map((s) => s.id)); // the steps already say what these threads are
+    const threads = Cloth.legend(map).filter((t) => !named.has(t.id));
+    const fact = (k, v) => h('div', null, row(k, v));
+
+    idle();
+    return {
+      cloth: () => makeCloth(box, { bytes, map, limit, tell: (s, at) => {
+        if (s) tell(thread(s.id), s.label, `byte ${num(at)} is 0x${two(bytes[at].toString(16))} · ${many(s.end - s.start, 'byte')} from ${num(s.start)}`, fieldValue(bytes, s));
+        else if (at >= bytes.length) tell(thread('unused'), 'Bare cloth', `${many(limit - bytes.length, 'more byte')} would fit.`);
+        else idle();
+      } }),
+      nodes: [h('div', { class: 'body' },
+        h('p', { class: 'verdict' }, h('strong', null, h('span', { class: run.ok ? 'sol' : 'bad' }, run.ok ? '✓ ' : '✗ '), answerOf(p.report)),
+          h('span', null, run.ok ? `Dry run of one transaction with ${chain ? 'five signatures' : 'one signature'}. No program of ours.`
+            : run.accepted ? `${networkName} accepts the transaction, but did not refuse it with one bit changed.` : sentence(run.solana))),
+        h('div', { class: 'left' }, box, lines),
+        h('div', { class: 'right' },
+          h('dl', { class: 'facts' }, fact('slot', num(run.slot)), fact('compute units', num(run.units)), fact('fee', run.fee ? `${num(run.fee)} lamports` : 'not given'), fact('size', `${num(bytes.length)} of ${num(limit)} bytes`)),
+          h('ol', { class: 'steps' }, steps),
+          h('ul', { class: 'more' }, checks),
+          h('ul', { class: 'threads', 'aria-label': 'Other threads' }, threads.map((t) => h('li', lights(bytesOf((s) => s.id === t.id), t.color, cap(t.name), many(t.bytes, 'byte')), cross(t.color), t.name)))),
+        h('div', { class: 'chain' }, run.ok ? [
+          h('h3', null, h('span', null, 'Put it on chain'), run.fee ? h('span', null, `${sol(run.fee)} SOL`) : null),
+          command(`${state.command || 'npx github:oberiglabs-dev/oberig'} prove ${sealOf(r)}${chain ? '' : ' --light'}${demo || location.port === '8790' ? '' : ` --port ${location.port}`} --send`),
+          h('p', { class: 'note' }, 'This was a dry run: nothing was signed, sent or paid. The command makes a fresh proof and sends it with your own key from SOLANA_PRIVATE_KEY. ',
+            chain ? 'A valid proof says which key signed the answer, not that the answer is right.' : 'This short form does not show that the key belongs to an enclave.')] : [
+          h('p', { class: 'note' }, 'This was a dry run: nothing was signed, sent or paid. Trying again makes a fresh proof.'),
+          h('div', { class: 'acts' }, quiet('Try again', () => prove(r, !chain)))]))],
+    };
+  }
+
+  let shown = null; // which proof the panel shows, and in which state, so that new receipts do not redraw it
+  function renderProof() {
+    const r = current();
+    const p = r && proofs.get(r.hash);
+    const key = p ? `${r.hash} ${p.since} ${p.status}` : '';
+    if (key === shown) return;
+    shown = key;
+    const box = $('proof');
+    cloth = null;
+    box.hidden = !p;
+    box.setAttribute('aria-busy', !!p && p.status === 'busy');
+    if (!p) { box.replaceChildren(); return; }
+    const view = p.status === 'busy' ? busyView(p) : p.status === 'error' ? errorView(r, p) : doneView(r, p);
+    box.className = `card proof ${p.status === 'busy' ? 'busy' : proved(r) ? '' : 'bad'}`;
+    box.replaceChildren(h('h2', null, h('span', null, 'Proof on Solana'), h('span', null, `seal ${r.id}`, p.status === 'done' && (demo ? ' · recorded 2026-12-20' : ` · dry run at ${clock(p.since)}, ${(p.ms / 1000).toFixed(1)} s`))), ...view.nodes.filter(Boolean));
+    if (view.cloth) cloth = view.cloth();
+    if (p.status !== 'done') return;
+    cloth.sew(p.sewn ? 0 : 1500);
+    p.sewn = true;
+  }
+
+  async function prove(r, light = false) {
+    if (busy()) return; // one at a time: public nodes limit how often they answer
+    const p = { status: 'busy', light, since: Date.now(), sewn: params.has('proof') };
+    proofs.set(r.hash, p);
+    select(r.hash);
+    if (!p.sewn) $('proof').scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+    $('say').textContent = 'Asking Solana. This takes 2 to 5 seconds.';
+    const tick = setInterval(() => {
+      const s = (Date.now() - p.since) / 1000;
+      if (!$('took')) return; // another receipt is open
+      $('took').textContent = `${s.toFixed(1)} s`;
+      if (s > 8) $('late').textContent = 'Still waiting. Public Solana nodes limit how often they answer, so it can take longer.';
+    }, 100);
+    try {
+      p.report = takeApart(await (demo ? demoReport(r) : askGateway(r, light)));
+      p.status = 'done';
+    } catch (err) {
+      Object.assign(p, { status: 'error', error: err.message, instead: err.instead });
+    }
+    clearInterval(tick);
+    p.ms = Date.now() - p.since;
+    render();
+    $('say').textContent = p.error ? `No proof this time. ${sentence(p.error)}` : `Proof of seal ${r.id}: ${answerOf(p.report)}.`;
+  }
+
+  async function askGateway(r, light) {
+    let res;
+    try {
+      res = await fetch('/_oberig/prove', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(light ? { hash: r.hash, light } : { hash: r.hash }) });
+    } catch { throw new Error('the gateway did not answer. Is it still running?'); }
+    const j = await res.json().catch(() => null);
+    if (j && j.error) throw new Error(String(j.error.message || j.error));
+    if (!j || !j.transaction) throw new Error(`the gateway sent an answer this page cannot read (status ${res.status})`);
+    return j;
+  }
+
+  // ---- data ----
 
   function load(snap) {
-    state.model = snap.model; state.guards = snap.guards || {}; state.attestation = snap.attestation; state.counters = snap.counters || {};
-    state.receipts = snap.receipts || [];
-    state.anchors = snap.anchors || [];
+    // The gateway sends its latest receipts. After a reconnect to the same session the page keeps the older ones it has.
+    const older = snap.startedAt && snap.startedAt === state.startedAt ? state.receipts.filter((r) => !snap.receipts.some((x) => x.hash === r.hash)) : [];
+    for (const k of Object.keys(state)) if (snap[k] !== undefined) state[k] = snap[k];
+    state.receipts = [...state.receipts, ...older].slice(0, KEEP);
+    $('seals').replaceChildren();
+    for (const r of state.receipts.slice().reverse()) addSeal(r, true);
     indexAnchors();
-    $('seals').innerHTML = '';
-    if (!state.receipts.length) emptyBand();
-    state.receipts.slice().reverse().forEach(function (r) { addSeal(r, false); });
-    renderStatus(); renderCounters(); renderRows(); showReceipt(state.receipts[0]);
+    renderStatus();
+    renderCounters();
+    render();
+    $('seals').scrollLeft = $('seals').scrollWidth;
   }
 
-  function onReceipt(r, counters) {
-    state.receipts.unshift(r); if (state.receipts.length > 200) state.receipts.pop();
-    if (counters) state.counters = counters;
-    addSeal(r, true); renderCounters(); renderRows();
-    if (!selected) showReceipt(r);
+  function indexAnchors() {
+    anchoredBy.clear();
+    for (const an of state.anchors) for (const hash of an.hashes || []) anchoredBy.set(hash, an);
   }
 
-  $('rows').addEventListener('click', function (e) {
-    var tr = e.target.closest('tr[data-id]'); if (!tr) return;
-    selected = tr.dataset.id;
-    var r = state.receipts.find(function (x) { return x.hash === selected; });
-    showReceipt(r); renderRows();
-    document.querySelectorAll('.seal').forEach(function (s) { s.classList.toggle('sel', s.dataset.id === selected); });
-  });
-
+  $('rows').addEventListener('click', (e) => { const tr = e.target.closest('tr[data-id]'); if (tr) select(tr.dataset.id); });
+  $('seals').addEventListener('mouseleave', endPeek);
+  $('seals').addEventListener('scroll', (e) => e.currentTarget.classList.toggle('cut', e.currentTarget.scrollLeft > 4), { passive: true });
   drawMark();
-  window.addEventListener('resize', function () { clearTimeout(drawMark.t); drawMark.t = setTimeout(drawMark, 200); });
+
+  /** Another window size, a zoom or another screen: the stitches have to fit the pixels again. */
+  function refit() { drawMark(); if (cloth) cloth.fit(); }
+  addEventListener('resize', refit);
+  (function watch() { matchMedia(`(resolution: ${devicePixelRatio}dppx)`).addEventListener('change', () => { refit(); watch(); }, { once: true }); })();
+
+  // ---- ?demo: recorded example data, nothing is asked or sent ----
+
+  /** The one recorded proof, in the form the gateway sends. Its hashes, keys and signatures are real. */
+  function demoReport(r) {
+    if (!r.recorded) {
+      const { hash, id } = state.receipts[0];
+      throw Object.assign(new Error(`this page shows recorded data, and the recorded proof belongs to seal ${id}`), { instead: hash });
+    }
+    return { ok: true, networkName: 'Solana mainnet', slot: 483842287, units: 366, fee: 30000, accepted: true, solana: 'accepted', changedBit: { at: 3653, refused: true, solana: 'Ed25519: a signature does not match' }, transaction: $('demo-tx').textContent };
+  }
+
+  function demoData() {
+    const { answer } = W.readProof(W.unb64($('demo-tx').textContent));
+    const hex = (i) => { let x = (i + 1) * 2654435761 >>> 0; return Array.from({ length: 64 }, (_, k) => { x = (x * 1103515245 + 12345 + k) >>> 0; return (x >>> 24 & 15).toString(16); }).join(''); };
+    const attestation = { ok: true, signer: answer.signer };
+    const count = Math.max(1, Math.min(80, Number(params.get('demo')) || 14));
+    const receipts = Array.from({ length: count }, (_, k) => { // newest first, and the newest is the recorded answer
+      const i = count - 1 - k;
+      const hash = k ? hex(i) : 'bdff52bd9c05791179aa7bbf6b08bac98e9aefd967181851af54cc4a6a6b55e6';
+      const kinds = k ? [{ SECRET: 1, EMAIL: 1 }, {}, { SECRET: 1 }, {}, { SECRET: 2, CARD: 1 }, {}, { PHONE: 1 }][i % 7] : { SECRET: 2, EMAIL: 1 };
+      const rules = !k ? ['unicode-tags'] : i === 4 || i === 9 ? ['html-comment'] : [];
+      const signed = !k || i !== 6;
+      return {
+        recorded: !k, hash, id: hash.slice(0, 4), time: Date.now() - (k + 1) * 47000, client: k ? ['claude-code', 'claude-code', 'codex', 'opencode', 'claude-code'][i % 5] : 'claude-code',
+        provider: 'demo', model: answer.model, attestation, status: 200, ms: 900 + (i * 377) % 2400, tokens: { in: 1200 + i * 310, out: 90 + i * 17 },
+        verdict: signed ? 'verified' : 'attested', signature: signed ? { status: 'verified', kind: 'provider_tee', algo: 'ed25519' } : { status: 'unavailable', reason: 'signature not found' },
+        masked: { total: Object.values(kinds).reduce((a, b) => a + b, 0), kinds }, shield: { mode: 'block', stopped: rules.length, rules },
+        requestHash: k ? hex(i + 100) : answer.requestHash, responseHash: k ? hex(i + 200) : answer.responseHash,
+      };
+    });
+    return {
+      provider: { id: 'demo', name: 'Demo Provider', signs: 'model' }, model: answer.model, guards: { mask: true, shield: 'block' }, attestation, receipts,
+      counters: { verifiedAnswers: receipts.filter((r) => r.verdict === 'verified').length, secretsKeptHome: 6, hiddenStopped: receipts.filter((r) => r.shield.stopped).length, tracesScrubbed: 3 },
+      // ?demo&anchored shows what an anchor looks like. There is no such transaction, so it has no link.
+      anchors: params.has('anchored') ? [{ network: 'devnet', payer: 'demo', root: hex(999), tx: 'demo', count, hashes: receipts.map((r) => r.hash) }] : [],
+    };
+  }
 
   if (demo) {
-    // Demo data for screenshots: clearly labelled, generated in the page, nothing is sent.
-    $('demo').innerHTML = '<span class="demo">demo data</span>';
-    var clients = ['claude-code', 'claude-code', 'codex', 'opencode', 'claude-code'];
-    var hex = function (i) { var s = ''; var x = (i + 1) * 2654435761 >>> 0; for (var k = 0; k < 64; k++) { x = (x * 1103515245 + 12345 + k) >>> 0; s += (x >>> 24 & 15).toString(16); } return s; };
-    var now = Date.now(), n = Number(params.get('demo')) || 14, list = [];
-    for (var i = 0; i < n; i++) {
-      var h = hex(i);
-      list.unshift({ hash: h, id: h.slice(0, 4), time: now - (n - i) * 47000, client: clients[i % clients.length], model: 'deepseek-ai/DeepSeek-V4.1-Flash-1017',
-        verdict: i === 6 ? 'attested' : 'verified', status: 200, ms: 900 + (i * 377) % 2400,
-        masked: { total: [2, 0, 1, 0, 3, 0, 1][i % 7], kinds: [{ SECRET: 1, EMAIL: 1 }, {}, { SECRET: 1 }, {}, { SECRET: 2, CARD: 1 }, {}, { PHONE: 1 }][i % 7] },
-        shield: { mode: 'block', stopped: i === 4 || i === 9 ? 1 : 0, rules: i === 4 ? ['html-comment'] : i === 9 ? ['unicode-tags'] : [] },
-        attestation: { ok: true, signer: '236f5a6b91dd47dc3b7b36e43d4eb531a042ffb8f8fbf3a1555b78cef4fdda4c' },
-        signature: i === 6 ? { status: 'unavailable', reason: 'signature not found' } : { status: 'verified', kind: 'provider_tee' },
-        requestHash: hex(i + 100), responseHash: hex(i + 200), tokens: { in: 1200 + i * 310, out: 90 + i * 17 } });
-    }
-    // ?demo&anchored also shows a sample anchor (placeholder account, no explorer link).
-    var demoAnchors = params.has('anchored') ? [{ root: hex(999), network: 'mainnet', account: 'your-account.near', contract: 'social.near', tx: '9Xq3demo' + hex(998).slice(0, 8), block: null,
-      count: Math.max(1, n - 3), hashes: list.slice(3).map(function (r) { return r.hash; }) }] : [];
-    load({ model: 'deepseek-ai/DeepSeek-V4.1-Flash-1017', guards: { mask: true, shield: 'block' },
-      attestation: { ok: true, signer: '236f5a6b91dd47dc3b7b36e43d4eb531a042ffb8f8fbf3a1555b78cef4fdda4c' },
-      counters: { verifiedAnswers: n - 1, secretsKeptHome: 6, hiddenStopped: 2, tracesScrubbed: 3 }, receipts: list, anchors: demoAnchors });
+    $('demo').append(h('span', { class: 'pill' }, 'demo data'));
+    load(demoData());
+    if (params.has('proof')) prove(state.receipts[0]); // ?demo&proof opens the recorded proof
     return;
   }
 
-  fetch('/_oberig/state').then(function (r) { return r.json(); }).then(load).catch(function () { $('status').textContent = 'gateway not reachable'; emptyBand(); });
-  var es = new EventSource('/_oberig/events');
-  es.addEventListener('receipt', function (e) { var d = JSON.parse(e.data); onReceipt(d.receipt, d.counters); });
-  es.addEventListener('attestation', function (e) { state.attestation = JSON.parse(e.data); renderStatus(); });
-  es.addEventListener('counters', function (e) { state.counters = JSON.parse(e.data); renderCounters(); });
-  es.addEventListener('anchored', function (e) {
-    var an = JSON.parse(e.data);
-    state.anchors = state.anchors.filter(function (x) { return !(x.root === an.root && x.network === an.network && x.account === an.account); });
-    state.anchors.push(an);
-    indexAnchors(); markSeals(); renderRows(); renderStatus();
-    var cur = state.receipts.find(function (x) { return x.hash === selected; }) || state.receipts[0];
-    if (cur) showReceipt(cur);
+  // ---- live: one stream of events. It starts with everything the gateway has, also after a reconnect ----
+
+  const events = new EventSource('/_oberig/events');
+  const on = (type, fn) => events.addEventListener(type, (e) => fn(JSON.parse(e.data)));
+  on('hello', load);
+  on('receipt', ({ receipt, counters }) => {
+    if (find(receipt.hash)) return;
+    const list = $('seals');
+    const atEnd = list.scrollLeft + list.clientWidth > list.scrollWidth - 60;
+    state.receipts = [receipt, ...state.receipts].slice(0, KEEP);
+    if (counters) state.counters = counters;
+    addSeal(receipt, false);
+    renderCounters();
+    render();
+    if (atEnd) list.scrollLeft = list.scrollWidth;
   });
-  es.onerror = function () { $('status').innerHTML = 'gateway disconnected · reconnecting…'; };
-  es.onopen = function () { renderStatus(); };
+  on('attestation', (a) => { state.attestation = a; renderStatus(); });
+  on('counters', (c) => { state.counters = c; renderCounters(); });
+  on('anchored', (an) => {
+    state.anchors = state.anchors.filter((x) => !(x.root === an.root && x.network === an.network && x.payer === an.payer)).concat(an);
+    indexAnchors();
+    renderStatus();
+    render();
+  });
+  events.onerror = () => {
+    $('status').replaceChildren(...row('Gateway', events.readyState === EventSource.CLOSED ? 'not reachable. Reload this page to try again.' : 'disconnected, trying again…'));
+    if (!state.receipts.length) renderBand();
+  };
 })();
 </script>
 </body>
