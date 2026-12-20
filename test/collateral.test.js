@@ -1,10 +1,11 @@
 'use strict';
 // OBERIG_VERIFY=full: Intel PCS collateral and NVIDIA NRAS tokens.
-// Real data: fixtures/near-full-capture.json holds a DeepSeek V4.1 Flash report
+// Real data: fixtures/redpill-full-capture.json.gz holds a report of RedPill's gateway
 // with the Intel TCB info, QE identity, CRLs and NRAS tokens fetched for it in
-// the same run (checked at the capture time). Synthetic data (helpers.pcsWorld)
-// covers what live data cannot show: OutOfDate and Revoked levels, a revoked
-// PCK certificate, refusals.
+// the same run (checked at the capture time), and the TCB info for the machine that
+// made the quote in proof-tx.json. Synthetic data (helpers.pcsWorld) covers what live
+// data cannot show: OutOfDate and Revoked levels, a revoked PCK certificate,
+// several machines behind one model, refusals.
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -18,26 +19,27 @@ const ui = require('../src/ui.js');
 const { loadConfig } = require('../src/config.js');
 const H = require('./helpers.js');
 
-const F = require('./fixtures/near-full-capture.json');
+const F = H.fixture('redpill-full-capture');
+const recorded = require('./fixtures/proof-tx.json');
 const NOW = new Date(F.captured);
-const NEAR = 'https://cloud-api.near.ai/v1';
 const status = (rows, id) => (rows.find((c) => c.id === id) || {}).status;
 const detail = (rows, id) => (rows.find((c) => c.id === id) || {}).detail || '';
-const quotes = () => [...F.report.model_attestations, F.report.gateway_attestation].map((rep) => {
-  const q = Q.parseQuote(rep.intel_quote);
+/** Two machines on two platforms: RedPill's gateway, and the one that made the recorded proof. */
+const quotes = () => [F.report.intel_quote, recorded.quote].map((quote) => {
+  const q = Q.parseQuote(quote);
   return { q, pems: Q.verifyQuoteChain(q, { now: NOW }).pems };
 });
+const GPUS = JSON.parse(F.report.nvidia_payload);
 
 /** fetch serving the capture. edit(url, {body, headers}) may change an Intel response. */
 function captureFetch({ edit, gpu, log } = {}) {
   return async (url, init = {}) => {
     if (log) log.push(url);
     const u = new URL(url);
-    if (u.host === 'cloud-api.near.ai') return new Response(JSON.stringify(F.report), { status: 200, headers: { 'content-type': 'application/json' } });
+    if (u.host === 'api.redpill.ai') return new Response(JSON.stringify(F.report), { status: 200, headers: { 'content-type': 'application/json' } });
     if (u.pathname === '/v3/attest/gpu') {
-      const posted = JSON.parse(init.body).evidence_list[0].evidence;
-      const i = F.report.model_attestations.findIndex((m) => JSON.parse(m.nvidia_payload).evidence_list[0].evidence === posted);
-      const answer = JSON.parse(JSON.stringify(F.nras.answers[i]));
+      assert.deepEqual(JSON.parse(init.body).evidence_list, GPUS.evidence_list, 'the evidence goes to NVIDIA as it came');
+      const answer = JSON.parse(JSON.stringify(F.nras.answers[0]));
       return new Response(JSON.stringify(gpu ? gpu(answer) : answer), { status: 200, headers: { 'content-type': 'application/json' } });
     }
     if (u.pathname === '/.well-known/jwks.json') return new Response(JSON.stringify(F.nras.jwks), { status: 200 });
@@ -49,21 +51,20 @@ function captureFetch({ edit, gpu, log } = {}) {
   };
 }
 
-const cfgFull = (extra = {}) => ({ nearUrl: NEAR, model: F.model, signingAlgo: 'ed25519', verifyMode: 'full', requireTcb: 'warn', ...extra });
+const cfgFull = (extra = {}) => loadConfig({ provider: 'redpill', model: F.model, verifyMode: 'full', ...extra }, {});
 
 // ---- real data ----
 
 test('live capture: the PCK certificate carries FMSPC, PCE ID and TCB components', () => {
-  const [model, , gateway] = quotes();
-  const ext = D.sgxExtension(new crypto.X509Certificate(model.pems[0]).raw);
-  assert.equal(ext.fmspc, '90c06f000000');
-  assert.equal(ext.pceId, '0000');
-  assert.equal(ext.pcesvn, 13);
-  assert.equal(ext.comps.length, 16);
-  assert.equal(D.sgxExtension(new crypto.X509Certificate(gateway.pems[0]).raw).fmspc, '70a06d070000');
+  const [gateway, other] = quotes().map(({ pems }) => D.sgxExtension(new crypto.X509Certificate(pems[0]).raw));
+  assert.equal(gateway.fmspc, '20a06f000000');
+  assert.equal(gateway.pceId, '0000');
+  assert.equal(gateway.pcesvn, 13);
+  assert.equal(gateway.comps.length, 16);
+  assert.equal(other.fmspc, '90c06f000000');
 });
 
-test('live capture: Intel collateral verifies for both model candidates and the gateway, TCB UpToDate', async () => {
+test('live capture: Intel collateral verifies for both machines, TCB UpToDate', async () => {
   for (const { q, pems } of quotes()) {
     const r = await P.checkCollateral(q, pems, { now: NOW }, { fetch: captureFetch(), cache: new Map() });
     for (const id of ['pcs-tcbinfo', 'pcs-qeidentity', 'pck-revocation', 'qe-identity', 'tdx-module', 'tcb']) assert.equal(status(r.checks, id), 'ok', `${id}: ${detail(r.checks, id)}`);
@@ -71,33 +72,32 @@ test('live capture: Intel collateral verifies for both model candidates and the 
   }
 });
 
-test('live capture: NRAS tokens verify (ES384 with the NRAS key, our nonce, not expired, 8/8 GPUs)', () => {
-  F.report.model_attestations.forEach((m, i) => {
-    const r = N.checkNrasResult(F.nras.answers[i], JSON.parse(m.nvidia_payload), F.nonce, F.nras.jwks.keys, NOW.getTime());
-    for (const c of r.checks) assert.equal(c.status, 'ok', `${c.id}: ${c.detail}`);
-    assert.equal(r.passed, 8);
-  });
+test('live capture: NRAS tokens verify (ES384 with the NRAS key, our nonce, not expired, 2/2 GPUs)', () => {
+  const r = N.checkNrasResult(F.nras.answers[0], GPUS, F.nonce, F.nras.jwks.keys, NOW.getTime());
+  for (const c of r.checks) assert.equal(c.status, 'ok', `${c.id}: ${c.detail}`);
+  assert.equal(r.passed, 2);
 });
 
 test('full mode end to end on the live capture: every new check passes and the receipt shows them', async () => {
   const r = await V.attest(cfgFull(), { fetch: captureFetch(), nonce: F.nonce, now: NOW, cache: new Map() });
   assert.equal(r.ok, true, r.error);
-  for (const id of ['quote-chain', 'gateway', 'pcs-tcbinfo', 'pcs-qeidentity', 'pck-revocation', 'qe-identity', 'tdx-module', 'tcb', 'gateway-tcb', 'gpu-tokens', 'gpu-fresh', 'gpu-verdict']) {
+  for (const id of ['quote-chain', 'config', 'pcs-tcbinfo', 'pcs-qeidentity', 'pck-revocation', 'qe-identity', 'tdx-module', 'tcb', 'gpu-tokens', 'gpu-fresh', 'gpu-verdict']) {
     assert.equal(status(r.checks, id), 'ok', `${id}: ${detail(r.checks, id)}`);
   }
-  assert.deepEqual(r.tcb, { model: 'UpToDate', gateway: 'UpToDate' });
-  assert.match(detail(r.checks, 'gpu-verdict'), /16\/16 GPUs pass \(2 candidates\)/);
-  const text = ui.enclaveReceipt({ time: NOW.getTime(), hash: 'ab'.repeat(32), id: 'ab12', attestation: { ...r, mode: 'full' } });
+  assert.deepEqual(r.tcb, { model: null, gateway: 'UpToDate' });
+  assert.match(detail(r.checks, 'gpu-tokens'), /1 overall \+ 2 GPU tokens/);
+  assert.match(detail(r.checks, 'gpu-verdict'), /2\/2 GPUs pass$/);
+  const text = ui.enclaveReceipt({ time: NOW.getTime(), hash: 'ab'.repeat(32), id: 'ab12', attestation: r }, { service: cfgFull().service });
+  assert.match(text, /mode {6}full · Intel PCS collateral and NVIDIA NRAS checked here/);
   assert.match(text, /✓ {2}Intel TCB status: UpToDate/);
-  assert.match(text, /✓ {2}gateway Intel TCB status: UpToDate/);
   assert.match(text, /✓ {2}GPU verdict \(NVIDIA NRAS\)/);
 });
 
-test('default mode stays local: only NEAR AI is contacted', async () => {
+test('default mode stays local: only the provider is contacted', async () => {
   const log = [];
   const r = await V.attest(cfgFull({ verifyMode: 'local' }), { fetch: captureFetch({ log }), nonce: F.nonce, now: NOW, cache: new Map() });
   assert.equal(r.ok, true, r.error);
-  assert.deepEqual([...new Set(log.map((u) => new URL(u).host))], ['cloud-api.near.ai']);
+  assert.deepEqual([...new Set(log.map((u) => new URL(u).host))], ['api.redpill.ai']);
   assert.equal(status(r.checks, 'tcb'), 'skip');
   assert.equal(status(r.checks, 'gpu-verdict'), 'skip');
 });
@@ -108,14 +108,14 @@ test('collateral is fetched once per URL and reused from the in-memory cache', a
   const f = captureFetch({ log });
   for (const { q, pems } of quotes()) await P.checkCollateral(q, pems, { now: NOW }, { fetch: f, cache });
   assert.equal(log.length, new Set(log).size);
-  assert.equal(log.length, 5); // TCB info for the model and the gateway FMSPC, QE identity, PCK CRL, Root CA CRL
+  assert.equal(log.length, 5); // TCB info for each of the two platforms, QE identity, PCK CRL, Root CA CRL
 });
 
 // ---- negative cases on real data ----
 
 test('tampered TCB info: one changed byte breaks Intel\'s signature', async () => {
   const [{ q, pems }] = quotes();
-  const edit = (url, r) => (url.includes('/tcb?') ? { ...r, body: Buffer.from(r.body.toString('latin1').replace('"tcbEvaluationDataNumber":20', '"tcbEvaluationDataNumber":21'), 'latin1') } : r);
+  const edit = (url, r) => (url.includes('/tcb?') ? { ...r, body: Buffer.from(r.body.toString('latin1').replace(/("tcbEvaluationDataNumber":)(\d+)/, (m, key, n) => key + (Number(n) + 1)), 'latin1') } : r);
   const r = await P.checkCollateral(q, pems, { now: NOW }, { fetch: captureFetch({ edit }), cache: new Map() });
   assert.equal(status(r.checks, 'pcs-tcbinfo'), 'fail');
   assert.match(detail(r.checks, 'pcs-tcbinfo'), /signature does not verify/);
@@ -138,11 +138,11 @@ test('tampered signature value on the QE identity is caught', async () => {
 
 test('wrong FMSPC: a genuine Intel TCB info for another platform is refused', async () => {
   const [{ q, pems }] = quotes();
-  const other = 'https://api.trustedservices.intel.com/tdx/certification/v4/tcb?fmspc=70a06d070000';
-  const edit = (url, r) => (url.includes('fmspc=90c06f000000') ? { body: Buffer.from(F.intel[other].bodyText), headers: F.intel[other].headers } : r);
+  const other = P.URLS.tcb('90c06f000000');
+  const edit = (url, r) => (url === P.URLS.tcb('20a06f000000') ? { body: Buffer.from(F.intel[other].bodyText), headers: F.intel[other].headers } : r);
   const r = await P.checkCollateral(q, pems, { now: NOW }, { fetch: captureFetch({ edit }), cache: new Map() });
   assert.equal(status(r.checks, 'pcs-tcbinfo'), 'fail');
-  assert.match(detail(r.checks, 'pcs-tcbinfo'), /FMSPC 70a06d070000.*90c06f000000/);
+  assert.match(detail(r.checks, 'pcs-tcbinfo'), /FMSPC 90c06f000000.*20a06f000000/);
 });
 
 test('issuer chain that does not end at the pinned Intel root is refused', async () => {
@@ -191,22 +191,21 @@ test('the real Intel PCK CRL parses: issuer, dates and revoked serials', () => {
 
 test('bad JWT signature: a changed NRAS token signature is refused and attestation fails', async () => {
   const gpu = (answer) => {
-    const t = answer[1]['GPU-2'].split('.');
+    const t = answer[1]['GPU-1'].split('.');
     const s = Buffer.from(t[2], 'base64url');
     s[20] ^= 1;
-    answer[1]['GPU-2'] = [t[0], t[1], s.toString('base64url')].join('.');
+    answer[1]['GPU-1'] = [t[0], t[1], s.toString('base64url')].join('.');
     return answer;
   };
   const r = await V.attest(cfgFull(), { fetch: captureFetch({ gpu }), nonce: F.nonce, now: NOW, cache: new Map() });
   assert.equal(r.ok, false);
   assert.equal(status(r.checks, 'gpu-tokens'), 'fail');
-  assert.match(detail(r.checks, 'gpu-tokens'), /GPU-2: token signature does not verify/);
+  assert.match(detail(r.checks, 'gpu-tokens'), /GPU-1: token signature does not verify/);
   assert.equal(status(r.checks, 'gpu-verdict'), 'fail');
 });
 
 test('NRAS tokens: unknown key, wrong nonce, expired, failed GPU claim, overall false', () => {
-  const m = F.report.model_attestations[0];
-  const payload = JSON.parse(m.nvidia_payload);
+  const payload = GPUS;
   const ans = F.nras.answers[0];
   const keys = F.nras.jwks.keys;
   const run = (o = {}) => N.checkNrasResult(o.answer || ans, payload, o.nonce || F.nonce, o.keys || keys, o.now || NOW.getTime()).checks;
@@ -223,18 +222,26 @@ test('NRAS tokens: unknown key, wrong nonce, expired, failed GPU claim, overall 
   assert.match(detail(N.checkNrasResult(badGpu, payload, F.nonce, [w.jwk], Date.now()).checks, 'gpu-verdict'), /measres/);
 });
 
-// ---- synthetic PCS: policy, revocation, refusals ----
+// ---- synthetic PCS: policy, revocation, refusals. The models sign in their own enclaves, so two quotes count ----
 
+const modelCfg = (extra = {}) => H.configFor('model', { verifyMode: 'full', ...extra });
 async function synthetic(o = {}, cfg = {}) {
   const w = H.pcsWorld();
-  return V.attest({ nearUrl: NEAR, model: 'm/one', signingAlgo: 'ed25519', verifyMode: 'full', requireTcb: 'warn', ...cfg }, { fetch: w.serve(o), rootFingerprint: w.rootFingerprint, cache: new Map() });
+  return V.attest(o.gateway ? cfgFull({ model: 'm/one', ...cfg }) : modelCfg(cfg), { fetch: w.serve(o), rootFingerprint: w.rootFingerprint, cache: new Map() });
 }
 
-test('synthetic PCS: an UpToDate platform passes every full-mode check', async () => {
-  const r = await synthetic();
+test('synthetic PCS: UpToDate platforms pass every full-mode check, all machines of the model and the gateway', async () => {
+  const r = await synthetic({ machines: 2, gpus: 8 });
   assert.equal(r.ok, true, r.error);
+  for (const id of ['quote-chain', 'gateway', 'pcs-tcbinfo', 'pcs-qeidentity', 'pck-revocation', 'qe-identity', 'tdx-module', 'tcb', 'gateway-tcb', 'gpu-tokens', 'gpu-fresh', 'gpu-verdict']) {
+    assert.equal(status(r.checks, id), 'ok', `${id}: ${detail(r.checks, id)}`);
+  }
   assert.deepEqual(r.tcb, { model: 'UpToDate', gateway: 'UpToDate' });
-  assert.equal(status(r.checks, 'gpu-verdict'), 'ok');
+  assert.match(detail(r.checks, 'gpu-verdict'), /16\/16 GPUs pass \(2 candidates\)/);
+  const text = ui.enclaveReceipt({ time: Date.now(), hash: 'ab'.repeat(32), id: 'ab12', attestation: r }, { service: H.MODEL_SERVICE });
+  assert.match(text, /✓ {2}Intel TCB status: UpToDate/);
+  assert.match(text, /✓ {2}gateway Intel TCB status: UpToDate/);
+  assert.match(text, /✓ {2}GPU verdict \(NVIDIA NRAS\)/);
 });
 
 test('OutOfDate is shown as a warning and still sent; OBERIG_REQUIRE_TCB=uptodate refuses it', async () => {
@@ -243,7 +250,7 @@ test('OutOfDate is shown as a warning and still sent; OBERIG_REQUIRE_TCB=uptodat
   assert.equal(status(warn.checks, 'tcb'), 'warn');
   assert.equal(warn.checks.find((c) => c.id === 'tcb').label, 'Intel TCB status: OutOfDate');
   assert.match(detail(warn.checks, 'tcb'), /warning only.*INTEL-SA-00000/);
-  const text = ui.enclaveReceipt({ time: Date.now(), hash: 'cd'.repeat(32), id: 'cd34', attestation: { ...warn, mode: 'full' } });
+  const text = ui.enclaveReceipt({ time: Date.now(), hash: 'cd'.repeat(32), id: 'cd34', attestation: warn });
   assert.match(text, /✗ {2}Intel TCB status: OutOfDate {2}warning only/);
   assert.match(text, /result {4}✓ enclave attested/);
   const strict = await synthetic({ tcbStatus: 'OutOfDate' }, { requireTcb: 'uptodate' });
@@ -298,16 +305,60 @@ test('a token signed with a key newer than the cached JWKS triggers one fresh JW
   const w = H.pcsWorld();
   const cache = new Map();
   cache.set(N.JWKS_URL, { at: Date.now(), promise: Promise.resolve([]) }); // stale set without the signing key
-  const r = await V.attest({ nearUrl: NEAR, model: 'm/one', signingAlgo: 'ed25519', verifyMode: 'full' }, { fetch: w.serve(), rootFingerprint: w.rootFingerprint, cache });
+  const r = await V.attest(modelCfg(), { fetch: w.serve(), rootFingerprint: w.rootFingerprint, cache });
   assert.equal(status(r.checks, 'gpu-tokens'), 'ok', detail(r.checks, 'gpu-tokens'));
   assert.equal(r.ok, true, r.error);
+});
+
+// ---- a provider whose gateway signs: its quote gets the Intel checks, the GPU verdict is about what it reports ----
+
+const viaGateway = (o = {}, cfg = {}) => synthetic({ gateway: true, ...o }, cfg);
+
+test('gateway kind: the gateway quote gets every Intel check, and the GPU verdict names its source', async () => {
+  const r = await viaGateway({ gpus: 2 });
+  assert.equal(r.ok, true, r.error);
+  for (const id of ['quote-chain', 'pcs-tcbinfo', 'pcs-qeidentity', 'pck-revocation', 'qe-identity', 'tdx-module', 'tcb', 'gpu-tokens', 'gpu-fresh', 'gpu-verdict']) assert.equal(status(r.checks, id), 'ok', `${id}: ${detail(r.checks, id)}`);
+  assert.deepEqual(r.tcb, { model: null, gateway: 'UpToDate' });
+  assert.equal(r.checks.filter((c) => c.id === 'tcb').length, 1);
+  assert.equal(r.checks.find((c) => c.id === 'gpu-verdict').label, 'GPU verdict (NVIDIA NRAS), for evidence reported by the gateway');
+  assert.match(detail(r.checks, 'gpu-verdict'), /2\/2 GPUs pass/);
+  assert.match(ui.banner({ cfg: cfgFull(), attestation: r }), /signer 0x.* · Intel TCB UpToDate/);
+});
+
+test('gateway kind: what full mode refuses, it refuses here too', async () => {
+  const cases = [
+    [{ revokeLeaf: true }, {}, 'pck-revocation'], [{ expired: true }, {}, 'pcs-tcbinfo'], [{ tamper: 'qe' }, {}, 'pcs-qeidentity'], [{ tcbStatus: 'Revoked' }, {}, 'tcb'],
+    [{ tcbStatus: 'OutOfDate' }, { requireTcb: 'uptodate' }, 'tcb'], [{ gpu: { result: false } }, {}, 'gpu-verdict'], [{ gpu: { badSig: true } }, {}, 'gpu-tokens'], [{ gpu: { nonce: 'cd'.repeat(32) } }, {}, 'gpu-fresh'],
+  ];
+  for (const [o, cfg, id] of cases) {
+    const r = await viaGateway(o, cfg);
+    assert.equal(r.ok, false, JSON.stringify(o));
+    assert.equal(status(r.checks, id), 'fail', `${id} ${JSON.stringify(o)}`);
+  }
+  assert.equal((await viaGateway({ tcbStatus: 'OutOfDate' })).ok, true, 'still only a warning without OBERIG_REQUIRE_TCB');
+});
+
+test('no GPU evidence: a warning in local mode, refused in full mode, and NVIDIA is not asked', async () => {
+  const local = await viaGateway({ gpus: 0 }, { verifyMode: 'local' });
+  assert.equal(local.ok, true, local.error);
+  assert.equal(status(local.checks, 'gpu-nonce'), 'warn');
+  const w = H.pcsWorld();
+  const asked = [];
+  const inner = w.serve({ gateway: true, gpus: 0 });
+  const r = await V.attest(cfgFull(), { fetch: (url, init) => { asked.push(new URL(url).host); return inner(url, init); }, rootFingerprint: w.rootFingerprint, cache: new Map() });
+  assert.equal(r.ok, false);
+  assert.match(r.error, /no GPU evidence in the report/);
+  assert.ok(!asked.includes('nras.attestation.nvidia.com'));
+  const ofModel = await synthetic({ gpus: 0 });
+  assert.equal(ofModel.ok, false);
+  assert.equal(status(ofModel.checks, 'gpu-nonce'), 'fail');
 });
 
 test('full mode fails closed when Intel PCS cannot be reached', async () => {
   const w = H.pcsWorld();
   const inner = w.serve();
   const fetch = async (url, init) => (new URL(url).host.endsWith('trustedservices.intel.com') ? new Response('busy', { status: 503 }) : inner(url, init));
-  const r = await V.attest({ nearUrl: NEAR, model: 'm/one', signingAlgo: 'ed25519', verifyMode: 'full' }, { fetch, rootFingerprint: w.rootFingerprint, cache: new Map() });
+  const r = await V.attest(modelCfg(), { fetch, rootFingerprint: w.rootFingerprint, cache: new Map() });
   assert.equal(r.ok, false);
   assert.match(detail(r.checks, 'pcs-tcbinfo'), /could not fetch the TCB info \(api\.trustedservices\.intel\.com returned 503\)/);
 });
@@ -353,7 +404,7 @@ test('QE identity: MRSIGNER, ISVPRODID, attributes and ISVSVN are all checked', 
 
 test('TDX module identity: TDX_<TEE TCB SVN[1]> must exist and match', () => {
   const [{ q }] = quotes();
-  const info = JSON.parse(F.intel[P.URLS.tcb('90c06f000000')].bodyText).tcbInfo;
+  const info = JSON.parse(F.intel[P.URLS.tcb('20a06f000000')].bodyText).tcbInfo;
   const ok = P.matchTdxModule(info, q);
   assert.equal(ok.id, 'TDX_01');
   assert.equal(ok.status, 'UpToDate');

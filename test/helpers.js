@@ -1,13 +1,21 @@
 'use strict';
-// Test helpers: fake keys built from pieces, a synthetic NEAR AI attestation
-// report (own certificate chain, pinned in tests only), and a mock NEAR AI server.
+// Test helpers: recorded reports, fake keys built from pieces, synthetic attestation reports
+// (own certificate chain, pinned in tests only), mock providers of both kinds, and a gateway
+// in front of one.
 
 const crypto = require('node:crypto');
+const fs = require('node:fs');
 const http = require('node:http');
+const path = require('node:path');
+const zlib = require('node:zlib');
+
+/** A recorded report from fixtures/, a new copy every time: fixture('redpill-full-capture'). */
+const fixture = (name) => JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(__dirname, 'fixtures', `${name}.json.gz`))).toString('utf8'));
 
 // ---- fake secrets, assembled at runtime so no full-format key sits in the source ----
 const fake = {
-  nearKey: () => ['sk', 'oberigtest' + 'Z9'.repeat(12)].join('-'),
+  modelKey: () => ['sk', 'oberigtest' + 'Z9'.repeat(12)].join('-'),
+  redpillKey: () => ['sk', 'oberigtest' + 'Y8'.repeat(12)].join('-'),
   openai: () => ['sk', 'proj', 'Ab3dEf6hIj9kLm2nOp5qRs8tUv1wXy4z'].join('-'),
   github: () => 'gh' + 'p_' + 'R7mQ2xK9pL4vN8sT1wY6zB3cF5hJ0dG2aE4u',
   aws: () => 'AK' + 'IA' + 'Q3EXAMPLE7RT2WZK'.toUpperCase(),
@@ -71,8 +79,11 @@ function testChain() {
 
 const sha = (alg, ...parts) => { const h = crypto.createHash(alg); for (const p of parts) h.update(p); return h.digest(); };
 
-function eventLog() {
-  const events = ['system-preparing', 'app-id', 'compose-hash', 'instance-id', 'boot-mr-done', 'system-ready'].map((e, i) => ({ imr: 3, event_type: 134217729, event: e, event_payload: Buffer.from('payload-' + i).toString('hex') }));
+/** The events of RTMR3 with their digests. `payloads` replaces or adds some: {'app-id': hex}. */
+function eventLog(payloads = {}) {
+  const names = ['system-preparing', 'app-id', 'compose-hash', 'instance-id', 'boot-mr-done', 'system-ready'];
+  const all = { ...Object.fromEntries(names.map((e, i) => [e, Buffer.from('payload-' + i).toString('hex')])), ...payloads };
+  const events = Object.entries(all).map(([event, event_payload]) => ({ imr: 3, event_type: 134217729, event, event_payload }));
   let acc = Buffer.alloc(48);
   for (const e of events) {
     const t = Buffer.alloc(4); t.writeUInt32LE(e.event_type);
@@ -86,9 +97,10 @@ function eventLog() {
 /**
  * Builds a TDX v4 quote binding `signer` (Buffer) and `nonce` (hex).
  * Optional: chain {pem, leafKey} (default testChain()), teeTcbSvn (16 numbers),
- * qe {attributes, mrsigner (hex), isvprodid, isvsvn} for the QE report.
+ * qe {attributes, mrsigner (hex), isvprodid, isvsvn} for the QE report, events (see eventLog)
+ * and configId (48 bytes in place of the hash of the app config).
  */
-function makeQuote({ signer, nonce, compose, debug = false, chain = testChain(), teeTcbSvn, qe = {} }) {
+function makeQuote({ signer, nonce, compose, debug = false, chain = testChain(), teeTcbSvn, qe = {}, events, configId }) {
   const att = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
   const jwk = att.publicKey.export({ format: 'jwk' });
   const attXY = Buffer.concat([Buffer.from(jwk.x, 'base64url'), Buffer.from(jwk.y, 'base64url')]);
@@ -97,8 +109,8 @@ function makeQuote({ signer, nonce, compose, debug = false, chain = testChain(),
   const body = Buffer.alloc(584);
   if (teeTcbSvn) Buffer.from(teeTcbSvn).copy(body, 0);
   if (debug) body[120] = 1;
-  Buffer.concat([Buffer.from([1]), sha('sha256', Buffer.from(compose, 'utf8')), Buffer.alloc(15)]).copy(body, 184);
-  const log = eventLog();
+  (configId || Buffer.concat([Buffer.from([1]), sha('sha256', Buffer.from(compose, 'utf8')), Buffer.alloc(15)])).copy(body, 184);
+  const log = eventLog(events);
   log.rtmr3.copy(body, 472);
   Buffer.concat([signer, Buffer.alloc(32 - signer.length)]).copy(body, 520);
   Buffer.from(nonce, 'hex').copy(body, 552);
@@ -128,83 +140,155 @@ function ed25519Key() {
   return { raw, hex: raw.toString('hex'), sign: (text) => crypto.sign(null, Buffer.from(text, 'utf8'), privateKey).toString('hex') };
 }
 
-/** A synthetic /v1/attestation/report body for `model`, bound to `nonce`. `quote` passes options to makeQuote. */
-function makeReport({ model, nonce, modelKey, gatewayKey, bindNonce, debug, gpuNonce, quote = {} }) {
+const COMPOSE = JSON.stringify({ name: 'oberig-test', services: { model: { image: 'test' } } });
+const gpuEvidence = (nonce, n) => JSON.stringify({ nonce, arch: 'HOPPER', evidence_list: Array.from({ length: n }, () => ({ certificate: 'test', evidence: 'test' })) });
+
+/**
+ * A service whose models sign their answers in their own enclaves, the way the recorded sample
+ * was signed: a report with every machine that runs the model, and the gateway in front of them.
+ * It exists only here.
+ */
+const MODEL_SERVICE = {
+  id: 'model', name: 'Model Enclaves', short: 'Model Enclaves', base: 'https://models.example/v1', keys: ['MODEL_ENCLAVES_API_KEY'], keyAt: 'models.example',
+  model: 'm/one', signs: 'model', tested: 'only in these tests', headers: { 'x-from-the-table': 'yes' }, echoesNonce: true, receiptHeader: null,
+  report: ({ model, nonce, algo }) => ({ model, nonce, signing_algo: algo }),
+  signature: ({ model, algo }) => ({ model, signing_algo: algo }),
+  read(body, model) {
+    const list = body && Array.isArray(body.model_attestations) ? body.model_attestations : [];
+    const models = list.filter((m) => !m || !m.model_name || m.model_name === model);
+    return { models, gateway: (body && body.gateway_attestation) || null, problem: models.length ? null : `no model attestation returned for ${model}` };
+  },
+};
+
+/** loadConfig for one kind of service: 'model' (the one above) or the id of a provider. */
+function configFor(kind, { provider, baseUrl, ...own } = {}, env = {}) {
+  const { loadConfig } = require('../src/config.js');
+  if (kind !== 'model') return loadConfig({ provider: kind, baseUrl, ...own }, env);
+  const service = baseUrl ? { ...MODEL_SERVICE, base: baseUrl } : MODEL_SERVICE;
+  return { ...loadConfig({ service, model: service.model, ...own }, env), provider: service.id };
+}
+
+/**
+ * A synthetic report in the shape of that service: model_attestations and gateway_attestation,
+ * both bound to `nonce`. `quote` passes options to makeQuote, `gpus` is the number of GPUs,
+ * `machines` how many run the model, all with the same key.
+ */
+function makeReport({ model, nonce, modelKey, gatewayKey, bindNonce, debug, gpuNonce, gpus = 1, machines = 1, quote = {} }) {
   const one = (key, withGpu) => {
-    const compose = JSON.stringify({ name: 'oberig-test', services: { model: { image: 'test' } } });
-    const q = makeQuote({ signer: key.raw, nonce: bindNonce || nonce, compose, debug, ...quote });
+    const q = makeQuote({ signer: key.raw, nonce: bindNonce || nonce, compose: COMPOSE, debug, ...quote });
     const rep = {
       signing_address: key.hex, signing_algo: 'ed25519', request_nonce: nonce, intel_quote: q.quote, event_log: q.events,
-      info: { tcb_info: JSON.stringify({ app_compose: compose, event_log: q.events }) },
+      info: { tcb_info: JSON.stringify({ app_compose: COMPOSE, event_log: q.events }) },
     };
     if (withGpu) {
       rep.model_name = model;
       rep.signing_public_key = key.hex;
-      rep.nvidia_payload = JSON.stringify({ nonce: gpuNonce || nonce, arch: 'HOPPER', evidence_list: [{ certificate: 'test', evidence: 'test' }] });
+      rep.nvidia_payload = gpuEvidence(gpuNonce || nonce, gpus);
     }
     return rep;
   };
-  return { gateway_attestation: one(gatewayKey, false), model_attestations: [one(modelKey, true)] };
+  return { gateway_attestation: one(gatewayKey, false), model_attestations: Array.from({ length: machines }, () => one(modelKey, true)) };
+}
+
+/** The same in the shape of RedPill and Phala (fixtures/redpill-*.json.gz): one quote, of the gateway, and no nonce echo. */
+function makeGatewayReport({ nonce, gatewayKey, bindNonce, debug, gpuNonce, gpus = 1, quote = {} }) {
+  const q = makeQuote({ signer: gatewayKey.raw, nonce: bindNonce || nonce, compose: COMPOSE, debug, ...quote });
+  return {
+    api_version: 'aci/1',
+    attestation: { tee_type: 'tdx', evidence: { quote: q.quote, event_log: JSON.stringify(q.events), app_compose: COMPOSE } },
+    signing_public_key: gatewayKey.hex, signing_algo: 'ed25519', signing_address: gatewayKey.hex, intel_quote: q.quote,
+    nvidia_payload: gpuEvidence(gpuNonce || nonce, gpus),
+  };
 }
 
 /**
- * Mock NEAR AI Cloud. opts.reply(reqJson) returns the completion JSON.
- * opts.tamper: {nonce: true} binds a wrong nonce, {signature: true} corrupts signatures.
+ * A mock provider. kind 'model': the model's enclave signs <model>:<request>:<answer>, a stream
+ * is signed by the gateway. kind 'redpill': the gateway signs <request>:<answer>, names the
+ * signature in x-receipt-id, and gives it only to the key that made the request.
+ * opts.reply(reqJson) returns {content, tool_calls}. opts.receiptHeader: false leaves that header
+ * out. opts.tamper: {nonce: true} binds a wrong nonce, {signature: true} corrupts signatures,
+ * {debug: true} turns debug mode on.
  */
-async function mockNear(opts = {}) {
+async function mockProvider(kind, opts = {}) {
+  const byModels = kind === 'model';
+  const tamper = opts.tamper || {};
   const modelKey = ed25519Key();
   const gatewayKey = ed25519Key();
   const sigs = new Map();
-  const seen = { reports: 0, chats: [], signatures: 0 };
+  const seen = { reports: 0, chats: [], signatures: 0, queries: [] };
   let n = 0;
   const server = http.createServer(async (req, res) => {
     const chunks = [];
     for await (const c of req) chunks.push(c);
     const raw = Buffer.concat(chunks);
     const url = new URL(req.url, 'http://x');
-    const send = (status, obj, type = 'application/json') => { res.writeHead(status, { 'content-type': type }); res.end(typeof obj === 'string' || Buffer.isBuffer(obj) ? obj : JSON.stringify(obj)); };
+    const send = (status, obj, headers = {}) => { res.writeHead(status, { 'content-type': 'application/json', ...headers }); res.end(typeof obj === 'string' || Buffer.isBuffer(obj) ? obj : JSON.stringify(obj)); };
+    if (req.method === 'GET') seen.queries.push([url.pathname, Object.fromEntries(url.searchParams)]);
     if (url.pathname === '/v1/attestation/report') {
       seen.reports++;
-      const nonce = url.searchParams.get('nonce');
-      const t = opts.tamper || {};
-      return send(200, makeReport({ model: url.searchParams.get('model'), nonce, modelKey, gatewayKey, bindNonce: t.nonce ? 'ab'.repeat(32) : null, debug: t.debug }));
+      const o = { model: url.searchParams.get('model'), nonce: url.searchParams.get('nonce'), modelKey, gatewayKey, bindNonce: tamper.nonce ? 'ab'.repeat(32) : null, debug: tamper.debug };
+      return send(200, byModels ? makeReport(o) : makeGatewayReport(o));
     }
     if (url.pathname === '/v1/chat/completions' && req.method === 'POST') {
       const j = JSON.parse(raw.toString('utf8'));
       seen.chats.push({ headers: req.headers, raw, json: j });
       const id = `chatcmpl-test${++n}`;
+      const receipt = `rcpt-${sha('sha256', id).toString('hex').slice(0, 24)}`;
+      const headers = byModels || opts.receiptHeader === false ? {} : { 'x-receipt-id': receipt };
       const reply = opts.reply ? opts.reply(j) : { content: 'ok' };
+      /** Signs the exact bytes, the way this kind of provider does, and answers with them. */
+      const finish = (body, type) => {
+        const byModel = byModels && !j.stream;
+        const key = byModel ? modelKey : gatewayKey;
+        const hashes = `${sha('sha256', raw).toString('hex')}:${sha('sha256', body).toString('hex')}`;
+        const text = byModel ? `${j.model}:${hashes}` : hashes;
+        let signature = key.sign(text);
+        if (tamper.signature) signature = (signature[0] === 'a' ? 'b' : 'a') + signature.slice(1);
+        const s = { text, signature, signing_address: key.hex, signing_algo: 'ed25519', owner: req.headers.authorization };
+        if (byModels) sigs.set(id, { ...s, signature_kind: byModel ? 'provider_tee' : 'gateway' });
+        else for (const k of [receipt, id]) sigs.set(k, { api_version: 'aci/1', ...s });
+        return send(200, body, { 'content-type': type, ...headers });
+      };
       if (j.stream) {
-        const lines = [
-          { id, object: 'chat.completion.chunk', model: j.model, choices: [{ index: 0, delta: { role: 'assistant', content: '' } }] },
-          ...String(reply.content || '').match(/.{1,7}/gs) ? String(reply.content).match(/.{1,7}/gs).map((piece) => ({ id, object: 'chat.completion.chunk', model: j.model, choices: [{ index: 0, delta: { content: piece } }] })) : [],
-          { id, object: 'chat.completion.chunk', model: j.model, choices: [{ index: 0, delta: {}, finish_reason: 'stop' }], usage: { prompt_tokens: 11, completion_tokens: 5 } },
-        ];
-        const body = lines.map((l) => `data: ${JSON.stringify(l)}\n\n`).join('') + 'data: [DONE]\n\n';
-        const text = `${sha('sha256', raw).toString('hex')}:${sha('sha256', Buffer.from(body)).toString('hex')}`;
-        sigs.set(id, { text, signature: gatewayKey.sign(text), signing_address: gatewayKey.hex, signing_algo: 'ed25519', signature_kind: 'gateway' });
-        return send(200, body, 'text/event-stream');
+        const pieces = String(reply.content || '').match(/.{1,7}/gs) || [];
+        const chunk = (delta, more = {}) => ({ id, object: 'chat.completion.chunk', model: j.model, choices: [{ index: 0, delta, ...more.choice }], ...more.top });
+        const lines = [chunk({ role: 'assistant', content: '' }), ...pieces.map((content) => chunk({ content })), chunk({}, { choice: { finish_reason: 'stop' }, top: { usage: { prompt_tokens: 11, completion_tokens: 5 } } })];
+        return finish(Buffer.from(lines.map((l) => `data: ${JSON.stringify(l)}\n\n`).join('') + 'data: [DONE]\n\n'), 'text/event-stream');
       }
       const message = { role: 'assistant', content: reply.content == null ? null : reply.content };
       if (reply.tool_calls) message.tool_calls = reply.tool_calls;
-      const body = Buffer.from(JSON.stringify({ id, object: 'chat.completion', model: j.model, choices: [{ index: 0, message, finish_reason: reply.tool_calls ? 'tool_calls' : 'stop' }], usage: { prompt_tokens: 42, completion_tokens: 7 } }));
-      const text = `${j.model}:${sha('sha256', raw).toString('hex')}:${sha('sha256', body).toString('hex')}`;
-      let signature = modelKey.sign(text);
-      if (opts.tamper && opts.tamper.signature) signature = (signature[0] === 'a' ? 'b' : 'a') + signature.slice(1);
-      sigs.set(id, { text, signature, signing_address: modelKey.hex, signing_algo: 'ed25519', signature_kind: 'provider_tee' });
-      return send(200, body);
+      return finish(Buffer.from(JSON.stringify({ id, object: 'chat.completion', model: j.model, choices: [{ index: 0, message, finish_reason: reply.tool_calls ? 'tool_calls' : 'stop' }], usage: { prompt_tokens: 42, completion_tokens: 7 } })), 'application/json');
     }
     const m = /^\/v1\/signature\/(.+)$/.exec(url.pathname);
     if (m && req.method === 'GET') {
       seen.signatures++;
-      const s = sigs.get(decodeURIComponent(m[1]));
-      return s ? send(200, s) : send(404, { error: 'not found' });
+      const { owner, ...s } = sigs.get(decodeURIComponent(m[1])) || {};
+      if (!owner || owner !== req.headers.authorization || url.searchParams.get('signing_algo') !== 'ed25519') return send(404, { error: 'not found' });
+      return send(200, s);
     }
     send(404, { error: 'unknown path' });
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${server.address().port}/v1`;
-  return { base, seen, modelKey, gatewayKey, rootFingerprint: testChain().fingerprint, close: () => new Promise((r) => server.close(r)) };
+  return { kind, base, seen, modelKey, gatewayKey, rootFingerprint: testChain().fingerprint, close: () => new Promise((r) => server.close(r)) };
+}
+
+/** A gateway in front of a mock provider: {up, gw, base, logs, close}. cfg and deps win over the defaults. */
+async function startGateway(kind = 'model', { provider = {}, cfg = {}, deps = {} } = {}) {
+  const { createGateway } = require('../src/server.js');
+  const up = await mockProvider(kind, provider);
+  const logs = [];
+  const gw = createGateway(configFor(kind, { port: 0, baseUrl: up.base, apiKey: kind === 'model' ? fake.modelKey() : fake.redpillKey(), quiet: true, ...cfg }), { rootFingerprint: up.rootFingerprint, retryMs: 5, log: (r) => logs.push(r), ...deps });
+  const { port } = await gw.listen();
+  return { up, gw, logs, port, base: `http://127.0.0.1:${port}`, close: async () => { await gw.close(); await up.close(); } };
+}
+
+const post = (url, body, headers = {}) => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
+
+/** Waits for fn() to return something, at most a second. */
+async function waitFor(fn) {
+  for (let i = 0; i < 100; i++) { const v = fn(); if (v) return v; await new Promise((r) => setTimeout(r, 10)); }
+  throw new Error('timeout');
 }
 
 // ---- synthetic Intel PCS and NVIDIA NRAS (own keys; the test root is pinned in tests only) ----
@@ -250,9 +334,9 @@ function signedJson(field, obj, key) {
 let worldCache = null;
 /**
  * Keys and certificates for a synthetic PCS + NRAS. `world.serve(o)` returns a
- * fetch for NEAR AI (synthetic report), Intel PCS and NRAS. Options:
- *   tcbStatus, moduleStatus, qeStatus, revokeLeaf, expired, tamper ('tcb'|'qe'),
- *   gpu: {badSig, nonce, result}.
+ * fetch for the provider (synthetic report), Intel PCS and NRAS. Options:
+ *   gateway (true: a report in RedPill's shape), gpus, machines, tcbStatus, moduleStatus, qeStatus,
+ *   revokeLeaf, expired, tamper ('tcb'|'qe'), gpu: {badSig, nonce, result}.
  */
 function pcsWorld() {
   if (worldCache) return worldCache;
@@ -342,7 +426,8 @@ function pcsWorld() {
     return async (url, init = {}) => {
       const u = new URL(url);
       if (u.pathname.endsWith('/attestation/report')) {
-        return reply(JSON.stringify(makeReport({ model: u.searchParams.get('model'), nonce: u.searchParams.get('nonce'), modelKey, gatewayKey, quote })), { 'content-type': 'application/json' });
+        const report = (o.gateway ? makeGatewayReport : makeReport)({ model: u.searchParams.get('model'), nonce: u.searchParams.get('nonce'), modelKey, gatewayKey, gpus: o.gpus, machines: o.machines, quote });
+        return reply(JSON.stringify(report), { 'content-type': 'application/json' });
       }
       if (u.pathname === '/tdx/certification/v4/tcb') return reply(tcbBody, { 'content-type': 'application/json', 'TCB-Info-Issuer-Chain': encodeURIComponent(signerPem + rootPem) });
       if (u.pathname === '/tdx/certification/v4/qe/identity') return reply(qeBody, { 'content-type': 'application/json', 'SGX-Enclave-Identity-Issuer-Chain': encodeURIComponent(signerPem + rootPem) });
@@ -358,4 +443,8 @@ function pcsWorld() {
   return worldCache;
 }
 
-module.exports = { fake, makeReport, makeQuote, ed25519Key, testChain, mockNear, sha, pcsWorld, makeCrl };
+/** The placeholder as it stands in a request that arrived at the provider: placeholder(json, 'SECRET_1'). */
+const placeholder = (json, name) => (JSON.stringify(json).match(new RegExp(`\\[\\[OBERIG_${name}_[A-Z\\d]{6}\\]\\]`)) || ['(no placeholder in the request)'])[0];
+
+module.exports = {
+  fixture, MODEL_SERVICE, configFor, placeholder, fake, makeReport, makeGatewayReport, makeQuote, ed25519Key, testChain, mockProvider, startGateway, post, waitFor, sha, pcsWorld, makeCrl };

@@ -94,19 +94,28 @@ function anthropicRestorer(vault) {
 /** Restores placeholders inside OpenAI streaming chunks (mutates and returns the chunk). */
 function openaiRestorer(vault) {
   const content = new Map();
+  const thoughts = new Map();
   const tools = new Map();
   const get = (map, key, json) => {
     let r = map.get(key);
     if (!r) { r = new StreamRestorer(vault, json); map.set(key, r); }
     return r;
   };
+  // What a restorer still holds back, because it could have been the start of a placeholder.
+  const held = (map, key) => { const r = map.get(key); return r ? r.flush() : ''; };
+  const REASONING = ['reasoning_content', 'reasoning'];
   return (chunk) => {
     for (const choice of chunk.choices || []) {
       const ci = choice.index ?? 0;
       const d = choice.delta;
       if (d) {
+        for (const field of REASONING) {
+          if (typeof d[field] === 'string') d[field] = get(thoughts, `${ci}:${field}`, false).push(d[field]);
+          // The thinking is over once the answer, a tool call or the end arrives.
+          if (d.content || d.tool_calls || choice.finish_reason) { const rest = held(thoughts, `${ci}:${field}`); if (rest) d[field] = (d[field] || '') + rest; }
+        }
         if (typeof d.content === 'string') d.content = get(content, ci, false).push(d.content);
-        if (typeof d.reasoning_content === 'string') d.reasoning_content = restoreText(d.reasoning_content, vault);
+        if (d.tool_calls && d.tool_calls.length) { const rest = held(content, ci); if (rest) d.content = (d.content || '') + rest; } // text before the call stays before it
         for (const tc of d.tool_calls || []) {
           if (tc.function && typeof tc.function.arguments === 'string') {
             tc.function.arguments = get(tools, `${ci}:${tc.index ?? 0}`, true).push(tc.function.arguments);

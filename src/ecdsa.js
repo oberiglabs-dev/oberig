@@ -1,5 +1,5 @@
 'use strict';
-// Small, dependency-free pieces for NEAR AI's ECDSA signatures:
+// Small, dependency-free pieces for ECDSA signatures made with an Ethereum key:
 //   keccak256 (Ethereum's Keccak, which is NOT node's sha3-256: the padding differs)
 //   secp256k1 public key recovery
 //   EIP-191 personal_sign signer recovery

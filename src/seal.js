@@ -259,7 +259,7 @@
 
   function orbit(a, b) { return a === 0 ? 1 : (b === 0 || a === b ? 4 : 8); }
 
-  // Pick a colour per layer so the seal lands near 70% red, 25% black, at most 5% gold.
+  // Pick a colour per layer so the seal lands at about 70% red, 25% black, at most 5% gold.
   function colour(d) {
     var layers = [];
     var total = 0;

@@ -17,8 +17,8 @@ test('Anthropic request with tools and tool results becomes a chat request', () 
       { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_1', content: [{ type: 'text', text: 'a.txt' }] }, { type: 'text', text: 'thanks' }] },
     ],
   };
-  const out = T.anthropicToOpenAI(body, 'near/model', { maxTokens: 32768, stream: false });
-  assert.equal(out.model, 'near/model');
+  const out = T.anthropicToOpenAI(body, 'lab/model', { maxTokens: 32768, stream: false });
+  assert.equal(out.model, 'lab/model');
   assert.equal(out.max_tokens, 32768);
   assert.equal(out.stream, undefined);
   assert.deepEqual(out.messages[0], { role: 'system', content: 'Be brief.' });
@@ -30,7 +30,7 @@ test('Anthropic request with tools and tool results becomes a chat request', () 
 });
 
 test('chat completion with a tool call becomes an Anthropic message', () => {
-  const msg = T.openAIToAnthropic({ choices: [{ message: { content: 'Running.', tool_calls: [{ id: 'call_1', function: { name: 'Bash', arguments: '{"cmd":"ls"}' } }] }, finish_reason: 'tool_calls' }], usage: { prompt_tokens: 9, completion_tokens: 3 } }, 'near/model');
+  const msg = T.openAIToAnthropic({ choices: [{ message: { content: 'Running.', tool_calls: [{ id: 'call_1', function: { name: 'Bash', arguments: '{"cmd":"ls"}' } }] }, finish_reason: 'tool_calls' }], usage: { prompt_tokens: 9, completion_tokens: 3 } }, 'lab/model');
   assert.equal(msg.stop_reason, 'tool_use');
   assert.deepEqual(msg.content[1], { type: 'tool_use', id: 'call_1', name: 'Bash', input: { cmd: 'ls' } });
   assert.deepEqual(msg.usage, { input_tokens: 9, output_tokens: 3 });

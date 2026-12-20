@@ -1,6 +1,6 @@
 'use strict';
-// Anthropic Messages <-> OpenAI Chat Completions, so Claude Code can talk to
-// NEAR AI's OpenAI-compatible endpoint. Tool calls and streaming included.
+// Anthropic Messages <-> OpenAI Chat Completions, so Claude Code can talk to an
+// OpenAI-compatible endpoint. Tool calls and streaming included.
 
 const crypto = require('node:crypto');
 

@@ -1,95 +1,178 @@
 'use strict';
-// Verify: attestation checks on real captured NEAR AI reports and on synthetic
-// reports, plus response signature checks.
+// Verify: attestation checks on recorded reports of RedPill's gateway enclave and on
+// synthetic reports of model enclaves, plus response signature checks.
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const V = require('../src/verify.js');
 const Q = require('../src/quote.js');
+const { PROVIDERS } = require('../src/providers.js');
 const H = require('./helpers.js');
 
-const MODEL = 'deepseek-ai/DeepSeek-V4.1-Flash-1017';
-const ED = require('./fixtures/near-report-ed25519.json');
-const EC = require('./fixtures/near-report-ecdsa.json');
+const ED = H.fixture('redpill-full-capture');
+const EC = H.fixture('redpill-report-ecdsa');
 const clone = (o) => JSON.parse(JSON.stringify(o));
 const status = (r, id) => (r.checks.find((c) => c.id === id) || {}).status;
+const real = (rec, algo, report = rec.report) => V.checkAttestation(report, rec.nonce, { service: PROVIDERS.redpill, model: rec.model, algo });
 
-test('real NEAR AI report (ed25519): every local check passes, incl. Intel quote chain', () => {
-  const r = V.checkAttestation(ED.report, ED.nonce, { model: MODEL, algo: 'ed25519' });
+// Two machines that run the model, each with its own quote for the same key, and the gateway in front of them.
+const nonce = crypto.randomBytes(32).toString('hex');
+const modelKey = H.ed25519Key();
+const gatewayKey = H.ed25519Key();
+const MODELS = H.makeReport({ model: 'm/one', nonce, modelKey, gatewayKey, machines: 2 });
+const read = (report, more = {}) => V.checkAttestation(report, more.nonce || nonce, { service: H.MODEL_SERVICE, model: 'm/one', algo: 'ed25519', rootFingerprint: H.testChain().fingerprint, ...more });
+
+test('recorded report (ed25519): every local check passes, incl. Intel quote chain', () => {
+  const r = real(ED, 'ed25519');
+  assert.equal(r.ok, true, r.error);
+  for (const id of ['report', 'algo', 'tdx', 'quote-chain', 'debug', 'nonce-bound', 'signer-bound', 'config', 'rtmr3', 'gpu-nonce']) assert.equal(status(r, id), 'ok', id);
+  assert.equal(status(r, 'tcb'), 'skip');
+  assert.equal(status(r, 'gpu-verdict'), 'skip');
+  assert.equal(r.signer, ED.report.signing_address.toLowerCase());
+});
+
+test('recorded report (ecdsa): 20-byte signer binding passes', () => {
+  assert.match(EC.report.signing_address, /^0x[0-9a-f]{40}$/i);
+  const r = real(EC, 'ecdsa');
+  assert.equal(r.ok, true, r.error);
+  assert.equal(status(r, 'signer-bound'), 'ok');
+  assert.equal(status(real(EC, 'ecdsa', { ...EC.report, signing_address: '0x' + 'ab'.repeat(20) }), 'signer-bound'), 'fail');
+});
+
+test('model enclaves: every local check passes, and every quote whose key may sign an answer is kept', () => {
+  const r = read(MODELS);
   assert.equal(r.ok, true, r.error);
   for (const id of ['report', 'algo', 'nonce-echo', 'tdx', 'quote-chain', 'debug', 'nonce-bound', 'signer-bound', 'config', 'rtmr3', 'gpu-nonce', 'gateway']) {
     assert.equal(status(r, id), 'ok', id);
   }
   assert.equal(status(r, 'tcb'), 'skip');
   assert.equal(status(r, 'gpu-verdict'), 'skip');
-  assert.equal(r.signer, ED.report.model_attestations[0].signing_address.toLowerCase());
-});
-
-test('real NEAR AI report (ecdsa): 20-byte signer binding passes', () => {
-  const r = V.checkAttestation(EC.report, EC.nonce, { model: MODEL, algo: 'ecdsa' });
-  assert.equal(r.ok, true, r.error);
-  assert.equal(status(r, 'signer-bound'), 'ok');
+  assert.equal(r.signer, modelKey.hex);
+  assert.equal(r.gatewaySigner, gatewayKey.hex);
+  const quotes = [...MODELS.model_attestations, MODELS.gateway_attestation].map((m) => ({ signer: m.signing_address, quote: m.intel_quote }));
+  assert.deepEqual(r.evidence, quotes, 'the models and the gateway');
 });
 
 test('nonce mismatch: a report for another nonce fails', () => {
-  const r = V.checkAttestation(ED.report, crypto.randomBytes(32).toString('hex'), { model: MODEL, algo: 'ed25519' });
+  const r = read(MODELS, { nonce: crypto.randomBytes(32).toString('hex') });
   assert.equal(r.ok, false);
   assert.equal(status(r, 'nonce-echo'), 'fail');
   assert.equal(status(r, 'nonce-bound'), 'fail');
 });
 
-test('a changed byte in the quote breaks the Intel signature chain', () => {
-  const rep = clone(ED.report);
+test('a changed byte in the quote breaks the signature chain', () => {
+  const rep = clone(MODELS);
   const q = Buffer.from(rep.model_attestations[0].intel_quote, 'hex');
   q[300] ^= 1; // inside the signed TD report (mr_owner)
   rep.model_attestations[0].intel_quote = q.toString('hex');
-  const r = V.checkAttestation(rep, ED.nonce, { model: MODEL, algo: 'ed25519' });
+  const r = read(rep);
   assert.equal(status(r, 'quote-chain'), 'fail');
   assert.equal(r.ok, false);
 });
 
 test('a swapped signer is not bound by the quote', () => {
-  const rep = clone(ED.report);
+  const rep = clone(MODELS);
   rep.model_attestations[0].signing_address = 'ab'.repeat(32);
-  const r = V.checkAttestation(rep, ED.nonce, { model: MODEL, algo: 'ed25519' });
-  assert.equal(status(r, 'signer-bound'), 'fail');
+  assert.equal(status(read(rep), 'signer-bound'), 'fail');
 });
 
 test('a changed event log no longer replays to RTMR3', () => {
-  const rep = clone(ED.report);
-  const log = rep.model_attestations[0].event_log;
-  const ev = log.find((e) => e.imr === 3);
+  const rep = clone(MODELS);
+  const ev = rep.model_attestations[0].event_log.find((e) => e.imr === 3);
   ev.event_payload = '00' + ev.event_payload.slice(2);
   ev.digest = '';
-  const r = V.checkAttestation(rep, ED.nonce, { model: MODEL, algo: 'ed25519' });
-  assert.equal(status(r, 'rtmr3'), 'fail');
+  assert.equal(status(read(rep), 'rtmr3'), 'fail');
 });
 
 test('empty model_attestations is refused', () => {
-  const r = V.checkAttestation({ gateway_attestation: ED.report.gateway_attestation, model_attestations: [] }, ED.nonce, { model: MODEL });
+  const r = read({ gateway_attestation: MODELS.gateway_attestation, model_attestations: [] });
   assert.equal(r.ok, false);
   assert.equal(status(r, 'report'), 'fail');
 });
 
+test('one bad candidate among good ones is enough to refuse, and so is a missing or broken gateway', () => {
+  const good = MODELS.model_attestations[0];
+  const gateway = MODELS.gateway_attestation;
+  const check = (model_attestations, gateway_attestation = gateway) => read({ model_attestations, gateway_attestation });
+  assert.equal(check([good, good]).ok, true);
+  for (const bad of [null, {}, { ...good, intel_quote: '00' }, { ...good, request_nonce: undefined }, { ...good, nvidia_payload: null }]) {
+    assert.equal(check([good, bad]).ok, false);
+    assert.equal(check([bad, good]).ok, false);
+  }
+  assert.equal(check([good], null).ok, false);
+  assert.equal(status(check([good], null), 'gateway'), 'fail');
+  assert.equal(status(check([good], { ...gateway, request_nonce: undefined }), 'gateway'), 'fail', 'a service that echoes the nonce has to do it');
+});
+
+test('two machines that sign with different keys are refused: an answer must have one signer', () => {
+  const other = H.makeReport({ model: 'm/one', nonce, modelKey: H.ed25519Key(), gatewayKey }).model_attestations[0];
+  const r = read({ ...MODELS, model_attestations: [MODELS.model_attestations[0], other] });
+  assert.equal(r.ok, false);
+  assert.equal(status(r, 'one-signer'), 'fail');
+});
+
 test('the Intel root is pinned by fingerprint', () => {
-  const q = Q.parseQuote(ED.report.model_attestations[0].intel_quote);
+  const q = Q.parseQuote(ED.report.intel_quote);
   assert.equal(Q.verifyQuoteChain(q).ok, true);
   const other = Q.verifyQuoteChain(q, { rootFingerprint: 'AA:'.repeat(31) + 'AA' });
   assert.equal(other.ok, false);
 });
 
 test('synthetic report: passes with its own pinned test root, fails against the Intel pin', () => {
-  const mk = H.ed25519Key(), gk = H.ed25519Key();
-  const nonce = crypto.randomBytes(32).toString('hex');
-  const body = H.makeReport({ model: 'm/one', nonce, modelKey: mk, gatewayKey: gk });
-  assert.equal(V.checkAttestation(body, nonce, { model: 'm/one', algo: 'ed25519', rootFingerprint: H.testChain().fingerprint }).ok, true);
-  assert.equal(V.checkAttestation(body, nonce, { model: 'm/one', algo: 'ed25519' }).ok, false);
-  const dbg = H.makeReport({ model: 'm/one', nonce, modelKey: mk, gatewayKey: gk, debug: true });
-  const r = V.checkAttestation(dbg, nonce, { model: 'm/one', algo: 'ed25519', rootFingerprint: H.testChain().fingerprint });
-  assert.equal(status(r, 'debug'), 'fail');
-  const gpu = H.makeReport({ model: 'm/one', nonce, modelKey: mk, gatewayKey: gk, gpuNonce: 'ef'.repeat(32) });
-  assert.equal(status(V.checkAttestation(gpu, nonce, { model: 'm/one', algo: 'ed25519', rootFingerprint: H.testChain().fingerprint }), 'gpu-nonce'), 'fail');
+  const make = (more) => H.makeReport({ model: 'm/one', nonce, modelKey, gatewayKey, ...more });
+  assert.equal(read(make()).ok, true);
+  assert.equal(read(make(), { rootFingerprint: undefined }).ok, false);
+  assert.equal(status(read(make({ debug: true })), 'debug'), 'fail');
+  assert.equal(status(read(make({ gpuNonce: 'ef'.repeat(32) })), 'gpu-nonce'), 'fail');
+});
+
+// ---- the app config in MRCONFIGID, in the two forms dstack writes ----
+
+test('app config, version 1 and version 3: both recorded forms are read, and any change is refused', () => {
+  const old = H.fixture('redpill-report-ed25519');
+  const version = (rec) => Q.parseQuote(rec.report.intel_quote).mrConfigId[0];
+  assert.deepEqual([version(old), version(ED)], [1, 3]);
+  for (const rec of [old, ED]) {
+    assert.equal(status(real(rec, 'ed25519'), 'config'), 'ok');
+    const rep = clone(rec.report);
+    rep.attestation.evidence.app_compose += ' ';
+    assert.equal(status(real(rec, 'ed25519', rep), 'config'), 'fail', 'one space more in the config');
+  }
+  // Version 3 names more than the config. Everything it names is compared, and the log has to be there.
+  const withLog = (edit) => {
+    const rep = clone(ED.report);
+    const log = JSON.parse(rep.attestation.evidence.event_log);
+    rep.attestation.evidence.event_log = JSON.stringify(edit(log) || log);
+    return status(real(ED, 'ed25519', rep), 'config');
+  };
+  assert.equal(withLog(() => {}), 'ok');
+  for (const event of ['app-id', 'instance-id', 'key-provider']) {
+    assert.equal(withLog((log) => log.filter((e) => e.event !== event)), 'fail', `${event} left out`);
+    assert.equal(withLog((log) => { const e = log.find((x) => x.event === event); e.event_payload = e.event_payload.replace(/\d(?=[^\d]*$)/, (d) => (Number(d) + 1) % 10); }), 'fail', `${event} changed`);
+  }
+  assert.equal(withLog(() => []), 'fail');
+});
+
+test('app config, version 3: the fields that only some machines write', () => {
+  const compose = JSON.stringify({ name: 'oberig-test', manifest_version: 3, init_script: ['echo one', 'echo two'] });
+  const events = { 'app-id': '11'.repeat(20), 'instance-id': '44'.repeat(20), 'key-provider': Buffer.from('{"name":"kms","id":"3333"}').toString('hex'), 'gpu-policy-hash': '55'.repeat(32), 'app-epoch': '00000102' };
+  const hash = (s) => H.sha('sha256', s).toString('hex');
+  // Written out by hand after MrConfigV3 in dstack 0.6.7: sorted keys, no spaces.
+  const document = (o) => `{${o.epoch ? '"app_epoch":258,' : ''}"app_id":"${'11'.repeat(20)}","compose_hash":"${hash(compose)}",${o.gpu ? `"gpu_policy_hash":"${'55'.repeat(32)}",` : ''}${o.scripts ? `"init_script_hashes":["${hash('echo one')}","${hash('echo two')}"],` : ''}"instance_id":"${'44'.repeat(20)}","key_provider":"kms","key_provider_id":"3333","version":3}`;
+  const check = (text, app = compose, more = {}) => {
+    const configId = Buffer.concat([Buffer.from([3]), H.sha('sha256', 'dstack-mr-config-v3:', Buffer.from([0]), text), Buffer.alloc(15)]);
+    const q = H.makeQuote({ signer: modelKey.raw, nonce, compose, events: { ...events, ...more }, configId });
+    const rep = { signing_address: modelKey.hex, signing_algo: 'ed25519', request_nonce: nonce, intel_quote: q.quote, event_log: q.events, info: { tcb_info: { app_compose: app } } };
+    return status(V.checkOne(rep, nonce, { rootFingerprint: H.testChain().fingerprint }), 'config');
+  };
+  for (const epoch of [false, true]) for (const gpu of [false, true]) for (const scripts of [false, true]) assert.equal(check(document({ epoch, gpu, scripts })), 'ok', JSON.stringify({ epoch, gpu, scripts }));
+  const all = document({ epoch: true, gpu: true, scripts: true });
+  assert.equal(check(all, compose.replace('echo one', 'echo 0ne')), 'fail', 'another config');
+  assert.equal(check(all, compose, { 'app-epoch': '00000103' }), 'fail');
+  assert.equal(check(all, compose, { 'gpu-policy-hash': '56'.repeat(32) }), 'fail');
+  assert.equal(check(all.replace(':3}', ':3,"x":1}')), 'fail', 'a field that is not known');
+  assert.equal(check(document({}).replace('"instance_id"', '"instance_iD"')), 'fail');
 });
 
 function sigCase() {
@@ -152,22 +235,26 @@ test('ECDSA path: EIP-191 signature recovers the signing address', () => {
 });
 
 test('attest() refuses when the service binds a different nonce', async () => {
-  const near = await H.mockNear({ tamper: { nonce: true } });
-  try {
-    const r = await V.attest({ nearUrl: near.base, model: 'm/one', signingAlgo: 'ed25519', verifyMode: 'local' }, { rootFingerprint: near.rootFingerprint });
-    assert.equal(r.ok, false);
-    assert.match(r.error, /nonce/);
-  } finally { await near.close(); }
+  for (const kind of ['redpill', 'model']) {
+    const up = await H.mockProvider(kind, { tamper: { nonce: true } });
+    try {
+      const r = await V.attest(H.configFor(kind, { baseUrl: up.base }), { rootFingerprint: up.rootFingerprint });
+      assert.equal(r.ok, false);
+      assert.match(r.error, /nonce/);
+    } finally { await up.close(); }
+  }
 });
 
-test('attest() passes against a well-behaved mock and pins both signers', async () => {
-  const near = await H.mockNear();
-  try {
-    const r = await V.attest({ nearUrl: near.base, model: 'm/one', signingAlgo: 'ed25519', verifyMode: 'local' }, { rootFingerprint: near.rootFingerprint });
-    assert.equal(r.ok, true, r.error);
-    assert.deepEqual(r.modelSigners, [near.modelKey.hex]);
-    assert.equal(r.gatewaySigner, near.gatewayKey.hex);
-  } finally { await near.close(); }
+test('attest() passes against a well-behaved mock and pins every signer', async () => {
+  for (const kind of ['redpill', 'model']) {
+    const up = await H.mockProvider(kind);
+    try {
+      const r = await V.attest(H.configFor(kind, { baseUrl: up.base }), { rootFingerprint: up.rootFingerprint });
+      assert.equal(r.ok, true, r.error);
+      assert.deepEqual(r.modelSigners, kind === 'model' ? [up.modelKey.hex] : []);
+      assert.equal(r.gatewaySigner, up.gatewayKey.hex);
+    } finally { await up.close(); }
+  }
 });
 
 test('shortSigner matches the banner format', () => {

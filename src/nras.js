@@ -1,6 +1,6 @@
 'use strict';
 // NVIDIA NRAS for OBERIG_VERIFY=full. Oberig posts the GPU evidence from the
-// NEAR AI report, unchanged, to NVIDIA's Remote Attestation Service and checks
+// provider's report, unchanged, to NVIDIA's Remote Attestation Service and checks
 // the answer here with node:crypto:
 //
 //   every token (the overall EAT and one per GPU) is an ES384 JWT signed by a
@@ -166,7 +166,7 @@ async function nrasAttest(rep, nonce, opts = {}, deps = {}) {
   const fetchImpl = deps.fetch || globalThis.fetch;
   try {
     const payload = parseMaybe(rep.nvidia_payload);
-    if (!payload || !Array.isArray(payload.evidence_list)) throw new Error('no GPU evidence in the report');
+    if (!payload || !Array.isArray(payload.evidence_list) || !payload.evidence_list.length) throw new Error('no GPU evidence in the report');
     const [res, keys] = await Promise.all([
       fetchImpl(NRAS_URL, {
         method: 'POST',

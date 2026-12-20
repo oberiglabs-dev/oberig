@@ -1,5 +1,6 @@
 'use strict';
-// Seal and stitch core: determinism, symmetry, colour balance, order, renderers.
+// Seal and stitch core: determinism, symmetry, colour balance, order, renderers. Also the
+// rules for every file the site shares with the command line.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
@@ -45,7 +46,7 @@ test('8-fold symmetry: mirrored on both axes and both diagonals', () => {
   }
 });
 
-test('colours land near 70% red, 25% black, at most 5% gold', () => {
+test('colours: about 70% red, 25% black, at most 5% gold', () => {
   let r = 0, k = 0, g = 0;
   for (const h of HASHES) {
     const s = Seal.stats(Seal.grid(h));
@@ -195,11 +196,22 @@ test('stitch canvas path draws without a browser', () => {
   assert.ok(calls.filter((c) => c === 'stroke').length > 10);
 });
 
-test('core modules use no Node APIs and say nothing about how they were made', () => {
-  for (const f of ['seal.js', 'stitch.js']) {
-    const src = fs.readFileSync(path.join(__dirname, '..', 'src', f), 'utf8');
-    assert.doesNotMatch(src, /process\.|Buffer|__dirname|fs\./);
-    assert.doesNotMatch(src, new RegExp(String.fromCharCode(0x2014)));
-    if (f === 'seal.js') assert.doesNotMatch(src, /require\(/);
+const SHARED = ['seal.js', 'stitch.js', 'shield.js', 'solana/wire.js', 'solana/cloth.js'];
+const ON_SITE = ['shield.js', 'solana/wire.js'];
+const srcFile = (f) => path.join(__dirname, '..', 'src', f);
+
+test('files for the browser use no Node APIs and say nothing about how they were made', () => {
+  for (const f of SHARED) {
+    const src = fs.readFileSync(srcFile(f), 'utf8');
+    assert.doesNotMatch(src, /\bprocess\.|\bBuffer\b|__dirname|\bfs\./, f);
+    assert.doesNotMatch(src, new RegExp(String.fromCharCode(0x2014)), f);
+    if (f !== 'stitch.js') assert.doesNotMatch(src, /require\(/, f); // stitch.js loads seal.js when there is a module system
+  }
+});
+
+test('the site carries byte-identical copies of the files it shares', () => {
+  for (const f of ON_SITE) {
+    const copy = `site/assets/${path.basename(f)}`;
+    assert.ok(fs.readFileSync(srcFile(f)).equals(fs.readFileSync(path.join(__dirname, '..', copy))), `${copy} differs: copy src/${f} over it`);
   }
 });

@@ -1,6 +1,6 @@
 'use strict';
 // OpenAI Responses API <-> Chat Completions. Codex speaks only the Responses API,
-// so Oberig turns each request into a Chat Completions request for NEAR AI Cloud
+// so Oberig turns each request into a Chat Completions request for the provider
 // and the answer back into Responses items and events. The shield, the mask and
 // the signature check then work on the same bytes as for every other agent.
 // Nothing is stored: each request must carry its whole input (store: false).
@@ -71,7 +71,7 @@ function customDescription(t) {
 /**
  * Responses tools -> Chat Completions functions. Function and custom (freeform) tools
  * are kept, namespaces are flattened. Hosted tools (web search, file search, image
- * generation and the like) are dropped: NEAR AI Cloud runs only the model.
+ * generation and the like) are dropped: the enclave runs only the model.
  */
 function buildTools(tools) {
   const list = [];
@@ -164,7 +164,7 @@ function responsesToChat(body, model, { maxTokens } = {}) {
       const t = textOf(item.content);
       if (t) messages.push({ role: 'user', content: t });
     }
-    // Reasoning, hosted tool calls, compaction blobs and item references carry nothing NEAR AI can use.
+    // Reasoning, hosted tool calls, compaction blobs and item references carry nothing the model can use.
   }
   flush();
 
@@ -375,7 +375,7 @@ function errorCode(status, message) {
   return 'server_error';
 }
 
-/** The event that ends a stream when NEAR AI Cloud fails after the stream has started. */
+/** The event that ends a stream when the provider fails after the stream has started. */
 function failedEvent(status, message, model) {
   const response = { ...shell({ model }), status: 'failed', error: { code: errorCode(status, message), message } };
   return { event: 'response.failed', data: { type: 'response.failed', sequence_number: 0, response } };

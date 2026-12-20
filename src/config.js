@@ -1,38 +1,58 @@
 'use strict';
 // Oberig settings. Everything comes from the environment; nothing is read from or written to disk.
 
-const VERSION = '0.2.0';
+const { PROVIDERS } = require('./providers.js');
 
-const NEAR_URL = 'https://cloud-api.near.ai/v1';
-const DEFAULT_MODEL = 'deepseek-ai/DeepSeek-V4.1-Flash-1017';
+const VERSION = '0.3.0';
 const DEFAULT_PORT = 8790;
 
+/** How a copy in this folder is started. The commands that Oberig prints are meant to be copied. */
+function commandIn(dir) {
+  if (/[\\/]_npx[\\/]/.test(dir)) return 'npx github:oberiglabs-dev/oberig';
+  return /[\\/]node_modules[\\/]/.test(dir) ? 'oberig' : 'node bin/oberig.js';
+}
+const COMMAND = commandIn(__dirname);
+
+const isSet = (v) => v !== undefined && v !== null && String(v).trim() !== '';
+
 function flag(v, def) {
-  if (v === undefined || v === '') return def;
+  if (!isSet(v)) return def;
   return !/^(0|false|off|no)$/i.test(String(v).trim());
 }
 
 function oneOf(name, v, allowed, def) {
-  if (v === undefined || v === '') return def;
+  if (!isSet(v)) return def;
   const s = String(v).trim().toLowerCase();
   if (!allowed.includes(s)) throw new Error(`${name} must be one of ${allowed.join(', ')} (got "${v}")`);
   return s;
 }
 
+/** The provider that was named, else the first one whose key is set, else the first of the table (verify and prove need no key). */
+function pickProvider(named, env) {
+  const ids = Object.keys(PROVIDERS);
+  const id = oneOf('the provider', named, ids) || oneOf('OBERIG_PROVIDER', env.OBERIG_PROVIDER, ids)
+    || ids.find((x) => PROVIDERS[x].keys.some((k) => isSet(env[k]))) || ids[0];
+  return PROVIDERS[id];
+}
+
 /**
- * Builds the config. `overrides` is for tests and the CLI (for example port).
- * The NEAR AI key comes only from NEARAI_API_KEY or NEAR_AI_API_KEY.
+ * Builds the config. `overrides` is for the command line and for tests: provider, model,
+ * port and so on win over the environment, and baseUrl points the provider at a test server.
+ * The key is looked for only in the variables of the chosen provider, so one service never
+ * gets the key of another.
  */
 function loadConfig(overrides = {}, env = process.env) {
-  const keyVar = env.NEARAI_API_KEY ? 'NEARAI_API_KEY' : env.NEAR_AI_API_KEY ? 'NEAR_AI_API_KEY' : null;
-  const port = Number(overrides.port || env.OBERIG_PORT || DEFAULT_PORT);
-  if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('OBERIG_PORT must be a port number');
+  const { provider, baseUrl, ...own } = Object.fromEntries(Object.entries(overrides).filter(([, v]) => v !== undefined));
+  const service = pickProvider(provider, env);
+  const keyVar = service.keys.find((k) => isSet(env[k])) || null;
+  const port = Number(own.port !== undefined ? own.port : env.OBERIG_PORT || DEFAULT_PORT);
+  if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('the port (--port or OBERIG_PORT) must be a number from 0 to 65535');
   const cfg = {
     host: '127.0.0.1',
-    port,
-    nearUrl: NEAR_URL,
-    model: (env.OBERIG_MODEL || DEFAULT_MODEL).trim(),
-    apiKey: keyVar ? String(env[keyVar]).trim() : null,
+    provider: service.id,
+    service: baseUrl ? { ...service, base: baseUrl } : service,
+    model: isSet(env.OBERIG_MODEL) ? env.OBERIG_MODEL.trim() : service.model,
+    apiKey: keyVar ? env[keyVar].trim() : null,
     keyVar,
     requireAttestation: flag(env.OBERIG_REQUIRE_ATTESTATION, true),
     verifyMode: oneOf('OBERIG_VERIFY', env.OBERIG_VERIFY, ['local', 'full'], 'local'),
@@ -46,9 +66,11 @@ function loadConfig(overrides = {}, env = process.env) {
     allowEmails: ['users.noreply.github.com', 'noreply.github.com'],
     upstreamStream: flag(env.OBERIG_UPSTREAM_STREAM, false),
     maxTokens: Number(env.OBERIG_MAX_TOKENS || 32768),
+    solanaRpcUrl: isSet(env.SOLANA_RPC_URL) ? env.SOLANA_RPC_URL.trim() : null, // used only when you ask for a proof
     quiet: flag(env.OBERIG_QUIET, false),
     timeoutMs: 600000,
-    ...overrides,
+    ...own,
+    port,
   };
   cfg.customTerms = cfg.terms;
   cfg.maskSecrets = cfg.mask;
@@ -56,4 +78,4 @@ function loadConfig(overrides = {}, env = process.env) {
   return cfg;
 }
 
-module.exports = { VERSION, NEAR_URL, DEFAULT_MODEL, DEFAULT_PORT, loadConfig };
+module.exports = { VERSION, DEFAULT_PORT, loadConfig, COMMAND, commandIn };
