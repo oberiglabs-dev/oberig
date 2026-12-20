@@ -7,7 +7,7 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { Vault, newReport, maskText } = require('./mask.js');
+const { Vault, newReport, maskText, maskArray, mapJson } = require('./mask.js');
 
 const TEXT_EXT = new Set(['.jsonl', '.ndjson', '.json', '.txt', '.log', '.md', '.csv', '.tsv', '.yaml', '.yml', '.toml', '.xml', '.html', '.htm', '']);
 const MAX_FILE = 64 * 1024 * 1024;
@@ -16,13 +16,14 @@ const GENERIC_USERS = new Set(['admin', 'user', 'users', 'root', 'dev', 'test', 
 const escapeRegExp = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 // Home folders: C:\Users\name (also JSON-escaped C:\\Users\\name), /Users/name, /home/name
+// A path, a host or a name also starts right after an escaped \n or \t, as in JSON inside a string.
 const HOME_RES = [
-  /\b[A-Za-z]:(\\\\|\\|\/)(?:Users|Documents and Settings)\1([^\\/\s"'`:*?<>|]{1,64})/g,
-  /(?<![\w.-])\/Users\/(?!Shared\b)([^/\s"'`:]{1,64})/g,
-  /(?<![\w.-])\/home\/([^/\s"'`:]{1,64})/g,
+  /(?:\b|(?<=\\[nrt]))[A-Za-z]:(\\\\|\\|\/)(?:Users|Documents and Settings)\1([^\\/\s"'`:*?<>|]{1,64})/g,
+  /(?:(?<![\w.-])|(?<=\\[nrt]))\/Users\/(?!Shared\b)([^/\s"'`:\\]{1,64})/g,
+  /(?:(?<![\w.-])|(?<=\\[nrt]))\/home\/([^/\s"'`:\\]{1,64})/g,
 ];
-const PRIVATE_IP = /\b(?:10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3})\b/g;
-const LOCAL_HOST = /\b(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:local|lan|internal|corp|intranet|home\.arpa)\b/gi;
+const PRIVATE_IP = /(?:\b|(?<=\\[nrt]))(?:10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3})\b/g;
+const LOCAL_HOST = /(?<![a-z0-9][.-]?)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.){1,30}(?:local|lan|internal|corp|intranet|home\.arpa)\b/gi;
 
 /** Creates the state for one scrub run (stable numbering across all files). */
 function createContext(opts = {}) {
@@ -33,8 +34,8 @@ function createContext(opts = {}) {
   const host = opts.hostname !== undefined ? opts.hostname : safe(() => os.hostname());
   if (host && host.length >= 3 && host.toLowerCase() !== 'localhost') hosts.add(host);
   return {
-    vault: new Vault(),
-    report: newReport(),
+    vault: new Vault({ plain: true }),
+    report: newReport({ whole: Infinity, part: 100000, inner: 100000, phrase: Infinity }), // nobody waits for an answer here, so every candidate is tested
     users,
     hosts,
     counts: { PATH: 0, USER: 0, HOST: 0 },
@@ -44,7 +45,8 @@ function createContext(opts = {}) {
 
 function safe(fn) { try { return fn(); } catch { return null; } }
 
-function scrubText(text, ctx) {
+/** `name`: what the text stands under, as in {"password": "..."}. */
+function scrubText(text, ctx, name = null) {
   if (typeof text !== 'string' || !text) return text;
   let s = text;
   // 1. Home folders become ~ (and their user names are remembered).
@@ -52,16 +54,20 @@ function scrubText(text, ctx) {
   s = s.replace(HOME_RES[1], (m, name) => { noteUser(ctx, name); ctx.counts.PATH++; return '~'; });
   s = s.replace(HOME_RES[2], (m, name) => { noteUser(ctx, name); ctx.counts.PATH++; return '~'; });
   // 2. Secrets, emails, phones, cards.
-  s = maskText(s, ctx.cfg, ctx.vault, ctx.report);
+  s = maskText(s, ctx.cfg, ctx.vault, ctx.report, name);
   // 3. Host names (machine name first, it often contains the user name), then user names.
   if (ctx.hosts.size) {
-    const re = new RegExp(`(?<![A-Za-z0-9.-])(?:${[...ctx.hosts].map(escapeRegExp).join('|')})(?![A-Za-z0-9-])`, 'gi');
+    const re = new RegExp(`(?:(?<![A-Za-z0-9.-])|(?<=\\\\[nrt]))(?:${[...ctx.hosts].map(escapeRegExp).join('|')})(?![A-Za-z0-9-])`, 'gi');
     s = s.replace(re, (m) => { ctx.counts.HOST++; return ctx.vault.tokenFor('HOST', m.toLowerCase()).token; });
   }
   s = s.replace(PRIVATE_IP, (m) => { ctx.counts.HOST++; return ctx.vault.tokenFor('HOST', m).token; });
-  s = s.replace(LOCAL_HOST, (m) => { ctx.counts.HOST++; return ctx.vault.tokenFor('HOST', m.toLowerCase()).token; });
+  s = s.replace(LOCAL_HOST, (m, at, all) => {
+    const esc = all[at - 1] === '\\' && /^[nrt][a-z0-9]/i.test(m) ? m[0] : ''; // the "n" of an escaped line break
+    ctx.counts.HOST++;
+    return esc + ctx.vault.tokenFor('HOST', m.slice(esc.length).toLowerCase()).token;
+  });
   if (ctx.users.size) {
-    const re = new RegExp(`(?<![A-Za-z0-9])(?:${[...ctx.users].map(escapeRegExp).join('|')})(?![A-Za-z0-9])`, 'gi');
+    const re = new RegExp(`(?:(?<![A-Za-z0-9])|(?<=\\\\[nrt]))(?:${[...ctx.users].map(escapeRegExp).join('|')})(?![A-Za-z0-9])`, 'gi');
     s = s.replace(re, (m) => { ctx.counts.USER++; return ctx.vault.tokenFor('USER', m.toLowerCase()).token; });
   }
   return s;
@@ -71,32 +77,16 @@ function noteUser(ctx, name) {
   if (name && name.length >= 3 && !GENERIC_USERS.has(name.toLowerCase())) ctx.users.add(name);
 }
 
-function scrubValue(v, ctx) {
-  if (typeof v === 'string') return scrubText(v, ctx);
-  if (Array.isArray(v)) return v.map((x) => scrubValue(x, ctx));
-  if (v && typeof v === 'object') {
-    const out = {};
-    for (const [k, val] of Object.entries(v)) out[scrubText(k, ctx)] = scrubValue(val, ctx);
-    return out;
-  }
-  return v;
+/** JSON string by string, so that it stays JSON, and amounts and layout stay as they are. A keypair file is one list. Other text as a whole. */
+function scrubJson(text, ctx) {
+  const out = mapJson(text, (value, name) => scrubText(value, ctx, name), (list, name, json) => maskArray(list, name, ctx.vault, ctx.report, json));
+  return out === null ? scrubText(text, ctx) : out;
 }
 
-/** Scrubs file contents by type. JSON stays valid JSON; JSONL stays one object per line. */
+/** Scrubs file contents by type. JSONL stays one object per line. */
 function scrubContent(content, ext, ctx) {
-  if (ext === '.jsonl' || ext === '.ndjson') {
-    return content.split('\n').map((line) => {
-      if (!line.trim()) return line;
-      try { return JSON.stringify(scrubValue(JSON.parse(line), ctx)); } catch { return scrubText(line, ctx); }
-    }).join('\n');
-  }
-  if (ext === '.json') {
-    try {
-      const v = JSON.parse(content);
-      return JSON.stringify(scrubValue(v, ctx), null, content.includes('\n') ? 2 : 0) + (content.endsWith('\n') ? '\n' : '');
-    } catch { /* fall through to text */ }
-  }
-  return scrubText(content, ctx);
+  if (ext === '.jsonl' || ext === '.ndjson') return content.split('\n').map((line) => (line.trim() ? scrubJson(line, ctx) : line)).join('\n');
+  return ext === '.json' ? scrubJson(content, ctx) : scrubText(content, ctx);
 }
 
 function isBinary(buf) {
@@ -171,4 +161,4 @@ function scrubPath(target, opts = {}) {
   return summary;
 }
 
-module.exports = { createContext, scrubText, scrubValue, scrubContent, scrubPath };
+module.exports = { createContext, scrubText, scrubContent, scrubPath };
