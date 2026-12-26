@@ -270,7 +270,7 @@ async function mockProvider(kind, opts = {}) {
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${server.address().port}/v1`;
-  return { kind, base, seen, modelKey, gatewayKey, rootFingerprint: testChain().fingerprint, close: () => new Promise((r) => server.close(r)) };
+  return { kind, base, seen, modelKey, gatewayKey, rootFingerprint: testChain().fingerprint, close: () => new Promise((r) => { server.close(r); server.closeAllConnections(); }) };
 }
 
 /** A gateway in front of a mock provider: {up, gw, base, logs, close}. cfg and deps win over the defaults. */

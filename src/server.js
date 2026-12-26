@@ -596,7 +596,7 @@ function createGateway(cfg, deps = {}) {
         server.listen(cfg.port, '127.0.0.1', () => { server.off('error', reject); resolve(server.address()); });
       });
     },
-    close() { return new Promise((resolve) => server.close(() => resolve())); },
+    close() { return new Promise((resolve) => { server.close(() => resolve()); server.closeIdleConnections(); }); }, // Node 18 would wait for them
   };
 }
 
