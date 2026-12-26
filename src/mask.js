@@ -1417,7 +1417,8 @@ const SECRET_RULES = [
   { name: 'env-secret', re: new RegExp(`(?<=(?:\\b|\\\\[nrt])(${ENV_PREFIX}))(${ENV_WORD})\\b(?:\\\\{0,8}["']\\]?)?${TYPE_NOTE}(${AS_VALUE}|[ \\t]*[=:][ \\t]*)(\\\\{0,8}["'])?([^\\s"'#,;]{8,${ENV_SIZE}})`, 'g'), pick: pickEnv },
   // The Helius SDK takes the key as it is: new Helius("<uuid>"), and people write "my Helius API key is <uuid>".
   { name: 'helius-key', re: /helius[^\n]{0,40}?(?:key|token|\()[^\n]{0,20}?\b([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\b/gi, group: 1 },
-  { name: 'conf-secret', re: new RegExp(`(?<=(?:^|\\n|\\\\n)[ \\t]*(?:[-+>][ \\t]*)?)((?:[A-Za-z][\\w.-]{0,60}?)?${KV_NAME})[ \\t]*[:=][ \\t]*([^\\s"'#,;{}[\\]\\\\]{8,256})(?=[ \\t]*(?:\\r?\\n|\\\\[rn]|$|#))`, 'gi'), pick: pickConf },
+  // The letter comes first: an older engine would look back from every blank of a long run, and take minutes.
+  { name: 'conf-secret', re: new RegExp(`(?=[A-Za-z])(?<=(?:^|\\n|\\\\n)[ \\t]*(?:[-+>][ \\t]*)?)((?:[A-Za-z][\\w.-]{0,60}?)?${KV_NAME})[ \\t]*[:=][ \\t]*([^\\s"'#,;{}[\\]\\\\]{8,256})(?=[ \\t]*(?:\\r?\\n|\\\\[rn]|$|#))`, 'gi'), pick: pickConf },
   { name: 'kv-secret', re: new RegExp(`(?:key|secret|token|password)(?<=(${KV_NAME}))\\\\{0,8}["']?\\]?${TYPE_NOTE}\\s*[:=]\\s*\\\\{0,8}["']([^"'\\s]{8,}?)\\\\{0,8}["']`, 'gi'), pick: pickNamed },
 ];
 
